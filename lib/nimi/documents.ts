@@ -7,12 +7,16 @@ function documentPath(collection: DocumentCollection, id: string): string {
     return `drawio/${collection}/${id}.json`
 }
 
-async function listPaths(collection: DocumentCollection, signal: AbortSignal) {
+async function listPaths(
+    collection: DocumentCollection,
+    signal: AbortSignal,
+    client: ReturnType<typeof getNimiClient>,
+) {
     const paths: string[] = []
     let cursor: string | undefined
     do {
         signal.throwIfAborted()
-        const page = await getNimiClient().storage.assets.list({
+        const page = await client.storage.assets.list({
             prefix: `drawio/${collection}/`,
             pageSize: 100,
             ...(cursor ? { cursor } : {}),
@@ -31,9 +35,10 @@ async function listPaths(collection: DocumentCollection, signal: AbortSignal) {
 async function readPath<T>(
     relativePath: string,
     signal: AbortSignal,
+    client: ReturnType<typeof getNimiClient>,
 ): Promise<T> {
     signal.throwIfAborted()
-    const result = await getNimiClient().storage.assets.read({ relativePath })
+    const result = await client.storage.assets.read({ relativePath })
     const decoder = new TextDecoder()
     let content = ""
     for await (const bytes of result.body) {
@@ -48,9 +53,11 @@ export async function listDocuments<T>(
     collection: DocumentCollection,
 ): Promise<T[]> {
     const signal = currentNimiSessionSignal()
-    const paths = await listPaths(collection, signal)
+    const client = getNimiClient()
+    const paths = await listPaths(collection, signal, client)
     const documents: T[] = []
-    for (const path of paths) documents.push(await readPath<T>(path, signal))
+    for (const path of paths)
+        documents.push(await readPath<T>(path, signal, client))
     return documents
 }
 
@@ -59,10 +66,11 @@ export async function readDocument<T>(
     id: string,
 ): Promise<T | null> {
     const signal = currentNimiSessionSignal()
+    const client = getNimiClient()
     const path = documentPath(collection, id)
     // Missing documents are established by the catalog, never by swallowing an access error.
-    const paths = await listPaths(collection, signal)
-    return paths.includes(path) ? readPath<T>(path, signal) : null
+    const paths = await listPaths(collection, signal, client)
+    return paths.includes(path) ? readPath<T>(path, signal, client) : null
 }
 
 // Serialize mutations to the same document within one protected session.
@@ -101,11 +109,12 @@ export async function writeDocument<T>(
     value: T,
 ): Promise<void> {
     const signal = currentNimiSessionSignal()
+    const client = getNimiClient()
     signal.throwIfAborted()
     const relativePath = documentPath(collection, id)
     const bytes = new TextEncoder().encode(JSON.stringify(value))
     return mutateDocument(relativePath, signal, async () => {
-        await getNimiClient().storage.assets.write({
+        await client.storage.assets.write({
             relativePath,
             body: bytes,
             mediaType: "application/json",
@@ -119,9 +128,10 @@ export async function removeDocument(
     id: string,
 ): Promise<void> {
     const signal = currentNimiSessionSignal()
+    const client = getNimiClient()
     signal.throwIfAborted()
     const relativePath = documentPath(collection, id)
     await mutateDocument(relativePath, signal, async () => {
-        await getNimiClient().storage.assets.remove(relativePath)
+        await client.storage.assets.remove(relativePath)
     })
 }

@@ -141,6 +141,7 @@
         "showQuickExamples": "クイック例"
     },
     "save": {
+        "downloadStarted": "ダウンロードを開始しました。ブラウザーのダウンロード一覧をご確認ください。",
         "title": "ダイアグラムを保存",
         "description": "形式とファイル名を選択してダイアグラムを保存します。",
         "format": "形式",

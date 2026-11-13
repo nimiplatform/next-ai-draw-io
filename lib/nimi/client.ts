@@ -1,24 +1,39 @@
-import { createNimiLocalAppStandardShellSurface } from "@nimiplatform/kit/shell/renderer/bridge"
-import { createNimiClient, type NimiLocalAppClient } from "@nimiplatform/sdk"
+import type {
+    NimiAppScope,
+    NimiAppSession,
+} from "@nimiplatform/kit/core/app-session"
 
-let client: NimiLocalAppClient | undefined
-let sessionController = new AbortController()
+let activeSession: NimiAppSession | undefined
 
-export function getNimiClient(): NimiLocalAppClient {
-    client ??= createNimiClient({
-        localApp: { standardShell: createNimiLocalAppStandardShellSurface() },
-    })
-    return client
+export function bindNimiSession(session: NimiAppSession) {
+    activeSession = session
+    return () => {
+        if (activeSession === session) activeSession = undefined
+    }
+}
+
+export function currentNimiScope(): NimiAppScope {
+    const snapshot = activeSession?.getSnapshot()
+    if (snapshot?.runtime.status !== "connected")
+        throw new Error("Nimi Runtime is not connected.")
+    return snapshot.runtime.scope
+}
+
+export function getNimiClient(): NimiAppScope["client"] {
+    return currentNimiScope().client
 }
 
 export function currentNimiSessionSignal(): AbortSignal {
-    return sessionController.signal
+    return currentNimiScope().signal
 }
 
-export function invalidateNimiSession() {
-    sessionController.abort(
-        new Error("Nimi session changed. The previous operation was canceled."),
-    )
-    sessionController = new AbortController()
-    client = undefined
+export function currentNimiIdentityKey(): string {
+    const identity = activeSession?.getSnapshot().identity
+    if (identity?.status !== "signed-in")
+        throw new Error("A verified Nimi identity is required.")
+    return identity.viewKey
+}
+
+export function isNimiRuntimeConnected(): boolean {
+    return activeSession?.getSnapshot().runtime.status === "connected"
 }

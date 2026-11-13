@@ -1,10 +1,34 @@
 import { invokeShell } from "@nimiplatform/kit/shell/renderer/bridge"
 import { asNimiError } from "@nimiplatform/sdk"
+import { currentNimiSessionSignal } from "./client"
+
+export type ExportResult = "saved" | "download-started" | "cancelled"
 
 export async function saveExport(
     filename: string,
     content: string | Blob,
-): Promise<boolean> {
+): Promise<ExportResult> {
+    const signal = currentNimiSessionSignal()
+    if (process.env.NEXT_PUBLIC_NIMI_DRAWIO_CARRIER === "web") {
+        const blob =
+            content instanceof Blob
+                ? content
+                : content.startsWith("data:")
+                  ? await (await fetch(content, { signal })).blob()
+                  : new Blob([content], {
+                        type: filename.endsWith(".json")
+                            ? "application/json"
+                            : "application/xml",
+                    })
+        signal.throwIfAborted()
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.href = url
+        link.download = filename.replace(/[\\/:*?"<>|\0]/g, "-")
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1500)
+        return "download-started"
+    }
     let encoding: "utf8" | "base64" = "utf8"
     let data: string
     if (content instanceof Blob) data = await content.text()
@@ -18,11 +42,13 @@ export async function saveExport(
         } else data = decodeURIComponent(content.slice(comma + 1))
     } else data = content
     try {
+        signal.throwIfAborted()
         const result = await invokeShell<{ saved: boolean }>(
             "drawio.file.save",
             { filename, content: data, encoding },
         )
-        return result.saved
+        signal.throwIfAborted()
+        return result.saved ? "saved" : "cancelled"
     } catch (error) {
         throw asNimiError(error)
     }

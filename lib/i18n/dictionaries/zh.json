@@ -141,6 +141,7 @@
         "showQuickExamples": "快速示例"
     },
     "save": {
+        "downloadStarted": "下载已开始，请在浏览器下载列表中查看。",
         "title": "保存图表",
         "description": "选择格式和文件名以保存您的图表。",
         "format": "格式",

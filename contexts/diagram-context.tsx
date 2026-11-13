@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react"
 import type { DrawIoEmbedRef, EventExport } from "react-drawio"
 import { toast } from "sonner"
 import type { ExportFormat } from "@/components/save-dialog"
+import { useDictionary } from "@/hooks/use-dictionary"
 import { saveExport } from "@/lib/nimi/files"
 import {
     extractDiagramXML,
@@ -44,6 +45,7 @@ interface DiagramContextType {
 const DiagramContext = createContext<DiagramContextType | undefined>(undefined)
 
 export function DiagramProvider({ children }: { children: React.ReactNode }) {
+    const dict = useDictionary()
     const [chartXML, setChartXML] = useState<string>("")
     const [latestSvg, setLatestSvg] = useState<string>("")
     const [diagramHistory, setDiagramHistory] = useState<
@@ -338,11 +340,16 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
                         `${filename}${extension}`,
                         fileContent,
                     )
-                    if (saved && successMessage)
-                        toast.success(successMessage, {
-                            position: "bottom-left",
-                            duration: 2500,
-                        })
+                    if (saved !== "cancelled" && successMessage)
+                        toast.success(
+                            saved === "download-started"
+                                ? dict.save.downloadStarted
+                                : successMessage,
+                            {
+                                position: "bottom-left",
+                                duration: 2500,
+                            },
+                        )
                 } catch (error) {
                     toast.error(
                         error instanceof Error

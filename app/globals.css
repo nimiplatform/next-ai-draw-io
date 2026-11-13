@@ -5,6 +5,55 @@
 @import "tailwindcss";
 @source "../node_modules/@nimiplatform/kit/dist/**/*.{js,mjs}";
 
+.nimi-drawing-session {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.nimi-drawing-account {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--nimi-border-subtle);
+}
+.nimi-drawing-account:empty {
+    display: none;
+}
+.nimi-drawing-account > div {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.nimi-drawing-content {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+@media (max-width: 767px) {
+    .nimi-drawing-account button,
+    .nimi-drawing-session:not(:has(.nimi-drawing-content)) button,
+    .nimi-drawing-content button[aria-label] {
+        min-height: 44px;
+        min-width: 44px;
+    }
+    .nimi-drawing-session textarea {
+        font-size: 16px;
+    }
+    .nimi-drawing-input-actions {
+        flex-wrap: wrap;
+    }
+    .nimi-drawing-input-tools {
+        flex: 1 0 100%;
+        justify-content: space-between;
+        overflow: visible;
+    }
+    .nimi-drawing-input-tools button {
+        height: 44px;
+        width: 44px;
+    }
+}
+
 @plugin "tailwindcss-animate";
 @plugin "@tailwindcss/typography";
 

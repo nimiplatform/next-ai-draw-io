@@ -5,6 +5,9 @@
     "private": true,
     "main": "dist-electron/main.js",
     "scripts": {
+        "dev:web": "nimi-app dev --platform web",
+        "dev:web-renderer": "node scripts/nimi-web.mjs dev",
+        "build:web": "node scripts/nimi-web.mjs build",
         "dev": "nimi-app dev --shell electron",
         "build": "next build --webpack",
         "start": "next start --port 6001",
@@ -42,8 +45,8 @@
         "build:electron:windows": "node scripts/package-nimi-electron.mjs --target=windows-x86_64"
     },
     "dependencies": {
-        "@nimiplatform/kit": "^0.22.1",
-        "@nimiplatform/sdk": "^0.22.2"
+        "@nimiplatform/kit": "^0.23.0",
+        "@nimiplatform/sdk": "^0.23.0"
     },
     "optionalDependencies": {
         "@tailwindcss/oxide-linux-x64-gnu": "^4.1.18",
@@ -67,9 +70,9 @@
         "@langfuse/otel": "^4.4.4",
         "@langfuse/tracing": "^4.4.9",
         "@next/third-parties": "^16.0.6",
-        "@nimiplatform/app-tools": "^0.14.0",
+        "@nimiplatform/app-tools": "^0.15.0",
         "@nimiplatform/nimi-coding": "0.7.0",
-        "@nimiplatform/sdk-adapter-vercel-ai": "^0.6.2",
+        "@nimiplatform/sdk-adapter-vercel-ai": "^0.7.0",
         "@opennextjs/cloudflare": "^1.17.1",
         "@opentelemetry/api": "^1.9.0",
         "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",

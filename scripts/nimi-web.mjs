@@ -1,0 +1,64 @@
+import { spawn } from "node:child_process"
+import { existsSync, readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import path from "node:path"
+import { readWebDevelopment } from "@nimiplatform/app-tools/web"
+import { parse } from "yaml"
+import { nextServerEnvironment } from "../electron/main/nimi-launch.ts"
+
+const mode = process.argv[2]
+if (mode !== "dev" && mode !== "build") throw new Error("Expected dev or build")
+const root = path.resolve(import.meta.dirname, "..")
+const envPath = path.join(root, ".env.web.local")
+if (existsSync(envPath)) process.loadEnvFile(envPath)
+const { site } = readWebDevelopment(
+    parse(readFileSync(path.join(root, "nimi.app.yaml"), "utf8")),
+)
+const args =
+    mode === "build"
+        ? ["build", "--webpack"]
+        : [
+              "dev",
+              "--webpack",
+              "--hostname",
+              "127.0.0.1",
+              "--port",
+              site.port,
+              "--experimental-https",
+              "--experimental-https-key",
+              required("NIMI_WEB_TLS_KEY"),
+              "--experimental-https-cert",
+              required("NIMI_WEB_TLS_CERT"),
+          ]
+function required(key) {
+    const value = process.env[key]
+    if (!value)
+        throw new Error(
+            `Set ${key} in .env.web.local to a browser-trusted certificate file`,
+        )
+    return path.resolve(root, value)
+}
+const require = createRequire(import.meta.url)
+const child = spawn(
+    process.execPath,
+    [require.resolve("next/dist/bin/next"), ...args],
+    {
+        cwd: root,
+        stdio: "inherit",
+        windowsHide: true,
+        env: {
+            ...nextServerEnvironment(Number(site.port), process.env),
+            NODE_ENV: mode === "dev" ? "development" : "production",
+            NIMI_DRAWIO_CARRIER: "web",
+        },
+    },
+)
+for (const signal of ["SIGINT", "SIGTERM"])
+    process.once(signal, () => child.kill(signal))
+child.once("error", (error) => {
+    console.error(error.message)
+    process.exitCode = 1
+})
+child.once("exit", (code) => {
+    process.exitCode = code ?? 1
+})

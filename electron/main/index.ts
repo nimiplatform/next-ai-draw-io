@@ -37,6 +37,8 @@ const developmentUrl = readDevelopmentRendererUrl(
 )
 const locales = ["en", "zh", "ja", "zh-Hant"]
 let bridge: ReturnType<typeof registerNimiElectronAppBridge> | undefined
+let resettingRenderer = false
+let quitting = false
 
 app.setName("Next AI Draw.io — Nimi")
 app.setAppUserModelId("ai.nimi.apps.io.github.nimiplatform.next-ai-draw-io")
@@ -64,8 +66,15 @@ void app
             },
             appCommandHandlers: createAppFileCommands(),
             onSessionInvalidated: () => {
-                for (const window of BrowserWindow.getAllWindows()) {
-                    window.webContents.send("drawio:session-invalidated")
+                const windows = BrowserWindow.getAllWindows()
+                if (quitting || windows.length === 0) return
+                const bounds = windows[0].getBounds()
+                resettingRenderer = true
+                try {
+                    for (const window of windows) window.destroy()
+                    createWindow(origin, allowedRendererUrls).setBounds(bounds)
+                } finally {
+                    resettingRenderer = false
                 }
             },
         })
@@ -86,9 +95,10 @@ void app
     })
 
 app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit()
+    if (process.platform !== "darwin" && !resettingRenderer) app.quit()
 })
 app.on("before-quit", () => {
+    quitting = true
     bridge?.unregister()
     void stopNextServer()
 })

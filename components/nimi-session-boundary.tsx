@@ -1,87 +1,96 @@
 "use client"
 
+import {
+    NimiAccountControl,
+    NimiAppAccessGate,
+    NimiAppSessionProvider,
+} from "@nimiplatform/kit/auth/app"
+import type { NimiAppSession } from "@nimiplatform/kit/core/app-session"
 import { usePathname } from "next/navigation"
 import { type ReactNode, useEffect, useState } from "react"
 import { DiagramProvider } from "@/contexts/diagram-context"
 import { useDictionary } from "@/hooks/use-dictionary"
-import { getNimiClient, invalidateNimiSession } from "@/lib/nimi/client"
+import { bindNimiSession } from "@/lib/nimi/client"
+
+async function createSession(): Promise<NimiAppSession> {
+    if (process.env.NEXT_PUBLIC_NIMI_DRAWIO_CARRIER === "web") {
+        const { createWebNimiAppSession } = await import(
+            "@nimiplatform/kit/auth/app/web"
+        )
+        return createWebNimiAppSession(
+            JSON.parse(process.env.NEXT_PUBLIC_NIMI_WEB_CONFIG || "null"),
+        )
+    }
+    const { createDesktopNimiAppSession } = await import(
+        "@nimiplatform/kit/auth/app/desktop"
+    )
+    return createDesktopNimiAppSession()
+}
 
 export function NimiSessionBoundary({ children }: { children: ReactNode }) {
     const pathname = usePathname()
     const dict = useDictionary()
-    const [ready, setReady] = useState(false)
-    const [epoch, setEpoch] = useState(0)
-    const [detail, setDetail] = useState("Connecting to Nimi…")
+    const [session, setSession] = useState<NimiAppSession | null>(null)
+    const [error, setError] = useState("")
     useEffect(() => {
-        let active = true
-        let pending = false
-        let wasReady = false
-        let revision = 0
-        const update = async () => {
-            if (pending) return
-            pending = true
-            const requestRevision = revision
-            try {
-                const status = await getNimiClient().auth.status()
-                if (!active || requestRevision !== revision) return
-                if (wasReady && !status.sessionBound) {
-                    invalidateNimiSession()
-                    setEpoch((value) => value + 1)
+        let stopped = false
+        let created: NimiAppSession | undefined
+        let unbind = () => {}
+        void createSession()
+            .then((value) => {
+                if (stopped) {
+                    value.dispose()
+                    return
                 }
-                wasReady = status.sessionBound
-                setReady(status.sessionBound)
-                setDetail(
-                    status.sessionBound
-                        ? ""
-                        : `${status.reasonCode} · ${status.actionHint}`,
-                )
-            } catch (error) {
-                if (!active || requestRevision !== revision) return
-                setReady(false)
-                setDetail(
-                    error instanceof Error ? error.message : String(error),
-                )
-            } finally {
-                pending = false
-            }
-        }
-        const unsubscribe = window.electronAPI?.onSessionInvalidated(() => {
-            revision += 1
-            wasReady = false
-            invalidateNimiSession()
-            sessionStorage.removeItem("next-ai-draw-io-input")
-            setReady(false)
-            setEpoch((value) => value + 1)
-            void update()
-        })
-        void update()
-        const timer = setInterval(update, 2000)
+                created = value
+                unbind = bindNimiSession(value)
+                setSession(value)
+                void value.start()
+            })
+            .catch((cause) => {
+                if (!stopped)
+                    setError(
+                        cause instanceof Error ? cause.message : String(cause),
+                    )
+            })
         return () => {
-            active = false
-            clearInterval(timer)
-            unsubscribe?.()
+            stopped = true
+            unbind()
+            created?.dispose()
         }
     }, [])
 
-    const content =
-        !pathname.includes("/about") && !ready ? (
+    if (pathname.includes("/about")) return children
+    if (!session)
+        return (
             <main className="flex min-h-screen items-center justify-center bg-background p-8">
-                <div className="max-w-lg space-y-4">
-                    <h1 className="text-2xl font-semibold">
-                        {dict.nimi.connectTitle}
-                    </h1>
-                    <p>{dict.nimi.connectDescription}</p>
-                    <p className="text-sm text-muted-foreground">
-                        {dict.nimi.storageNotice}
-                    </p>
-                    <details className="text-xs break-words">
-                        <summary>{dict.nimi.connectionDetails}</summary>
-                        {detail}
-                    </details>
-                </div>
+                <p role="status">{error || dict.nimi.connectTitle}</p>
             </main>
-        ) : (
-            children
         )
-    return <DiagramProvider key={epoch}>{content}</DiagramProvider>
+    const language = pathname.split("/")[1]?.startsWith("zh") ? "zh" : "en"
+    const remote = session.account.kind === "app-session"
+    return (
+        <NimiAppSessionProvider session={session}>
+            <div className="nimi-drawing-session">
+                {remote && (
+                    <header className="nimi-drawing-account">
+                        <NimiAccountControl language={language} hideSignedOut />
+                    </header>
+                )}
+                <NimiAppAccessGate
+                    title="Next AI Draw.io"
+                    language={language}
+                    externalAccountControl={remote}
+                >
+                    {(scope) => (
+                        <DiagramProvider key={scope.viewKey}>
+                            <div className="nimi-drawing-content">
+                                {children}
+                            </div>
+                        </DiagramProvider>
+                    )}
+                </NimiAppAccessGate>
+            </div>
+        </NimiAppSessionProvider>
+    )
 }

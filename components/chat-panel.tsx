@@ -36,7 +36,10 @@ import { findCachedResponse } from "@/lib/cached-responses"
 import type { DrawioTheme } from "@/lib/drawio-themes"
 import { formatMessage } from "@/lib/i18n/utils"
 import { nimiAIFetch } from "@/lib/nimi/ai-fetch"
-import { currentNimiSessionSignal } from "@/lib/nimi/client"
+import {
+    currentNimiIdentityKey,
+    currentNimiSessionSignal,
+} from "@/lib/nimi/client"
 import { isPdfFile, isTextFile } from "@/lib/pdf-utils"
 import { sanitizeMessages } from "@/lib/session-storage"
 import type { UrlData } from "@/lib/url-utils"
@@ -177,6 +180,9 @@ export default function ChatPanel({
     const sessionManager = useSessionManager({ initialSessionId: urlSessionId })
 
     const [input, setInput] = useState("")
+    const inputStorageKey = useRef(
+        `${SESSION_STORAGE_INPUT_KEY}:${currentNimiIdentityKey()}`,
+    ).current
     const sessionSignal = useRef(currentNimiSessionSignal()).current
     const stoppedByUser = useRef(false)
     const generationController = useRef(new AbortController())
@@ -194,7 +200,7 @@ export default function ChatPanel({
 
     // Restore input from sessionStorage on mount (when ChatPanel remounts due to key change)
     useEffect(() => {
-        const savedInput = sessionStorage.getItem(SESSION_STORAGE_INPUT_KEY)
+        const savedInput = sessionStorage.getItem(inputStorageKey)
         if (savedInput) {
             setInput(savedInput)
         }
@@ -797,7 +803,7 @@ export default function ChatPanel({
                         },
                     ] as any)
                     setInput("")
-                    sessionStorage.removeItem(SESSION_STORAGE_INPUT_KEY)
+                    sessionStorage.removeItem(inputStorageKey)
                     setFiles([])
                     setUrlData(new Map())
                     return
@@ -839,7 +845,7 @@ export default function ChatPanel({
 
                 // Token count is tracked in onFinish with actual server usage
                 setInput("")
-                sessionStorage.removeItem(SESSION_STORAGE_INPUT_KEY)
+                sessionStorage.removeItem(inputStorageKey)
                 setFiles([])
                 setUrlData(new Map())
             } catch (error) {
@@ -932,7 +938,7 @@ export default function ChatPanel({
             .slice(2, 9)}`
         setSessionId(newSessionId)
         xmlSnapshotsRef.current.clear()
-        sessionStorage.removeItem(SESSION_STORAGE_INPUT_KEY)
+        sessionStorage.removeItem(inputStorageKey)
         toast.success(dict.dialogs.clearSuccess)
 
         // Clear URL param to show blank state
@@ -981,7 +987,7 @@ export default function ChatPanel({
     }
 
     const saveInputToSessionStorage = (input: string) => {
-        sessionStorage.setItem(SESSION_STORAGE_INPUT_KEY, input)
+        sessionStorage.setItem(inputStorageKey, input)
     }
 
     // Helper functions for message actions (regenerate/edit)

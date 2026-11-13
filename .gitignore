@@ -19,6 +19,7 @@ packages/*/dist
 
 # next.js
 /.next/
+/.next-web/
 /out/
 
 # production

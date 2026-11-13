@@ -145,7 +145,7 @@ One buffered autosave log during reload reported `not-found`. Its timing is cons
 
 | User task | Implementation and boundary |
 | --- | --- |
-| Generate and refine diagrams | Original `useChat`/AI SDK 6 UI and App-owned tool loop; a request-scoped `createNimiLocalAppVercelLanguageModel({ ai: client.ai })` uses the protected Nimi client |
+| Generate and refine diagrams | Original `useChat`/AI SDK 7 UI and App-owned tool loop; a request-scoped `createNimiLocalAppVercelLanguageModel({ ai: client.ai })` uses the protected Nimi client |
 | Draw and edit manually | Original draw.io iframe, XML validation, display/edit/append handlers and current-canvas context |
 | Use cloud or specialized shapes | Original tool schemas and bundled `docs/shape-libraries`; a bounded Next read API supplies the documentation |
 | Recreate an image / visually inspect a drawing | Actual image bytes are uploaded by the adapter to the same App's artifact API; Runtime interprets them. No image is substituted with text |
@@ -153,13 +153,13 @@ One buffered autosave log during reload reported `not-found`. Its timing is cons
 | Keep conversations, history and templates | Nimi scoped asset documents, including original image parts and complete message metadata |
 | Custom instructions and AI editing preferences | Nimi scoped preferences; no prior account's business settings loaded from global browser storage |
 | Theme, locale and panel preferences | Device-local presentation storage, disclosed in the manifest |
-| Export drawings and templates | Fixed App commands through `invokeShell`; system file dialogs and actual filesystem writes |
+| Export drawings and templates | Desktop uses fixed App commands through `invokeShell`; Web initiates a browser download and reports that distinct outcome |
 | Select a model | Kit AIConfig UI with the current App owner, bounded options and whole-object overwrite |
-| Account / protected access | Nimi Desktop and Runtime own the current session. Display identity is not an App business login ticket |
+| Account / protected access | Shared Kit Desktop/Web factories own the Nimi session; Web requires its exact admitted source and official login. Display identity is not an App business login ticket |
 
 The original project has no end-user business account. Its hosted provider/admin/access-code setup was replaced by Nimi AIConfig. The original independent `packages/mcp-server` and its npm lock remain; this task does not publish or certify that separate package. The old mock-based browser tests are upstream references, not Nimi AI/access acceptance.
 
-The Next.js App Router and actual local server remain. AI calls do not use the helper's HTTP routes: the existing UI protocol is handled in the protected renderer using the adapter. The helper receives a bounded non-secret environment, never Nimi credentials or a generic protected forwarding endpoint. It supplies rendering, shape libraries and non-AI web extraction.
+The Next.js App Router and actual local server remain. AI calls do not use the helper's HTTP routes: the existing UI protocol is handled in the protected renderer using the adapter. The native helper receives a bounded non-secret environment with no Home or provider credentials. It supplies rendering, shape libraries and non-AI web extraction. The local Web variant also forwards only the App Tools allowlisted Realm coordination paths; scoped authorization passes only within those requests, browser cookies are stripped, and no generic Runtime/AI forwarding endpoint exists.
 
 The App preserves ordered tool calls/results and complete UI metadata. `providerMetadata.nimi` / `callProviderMetadata.nimi` carry opaque continuity; the App never decodes or displays it. Images are persisted as original input data rather than relying solely on transient Runtime artifact IDs. Failed/interrupted output is not certified as a drawing or a successful visual validation.
 

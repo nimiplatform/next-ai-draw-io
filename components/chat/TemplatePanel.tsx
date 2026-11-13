@@ -221,14 +221,17 @@ export function TemplatePanel({
                 `templates-${new Date().toISOString().split("T")[0]}.json`,
                 json,
             )
-            if (!saved) return
+            if (saved === "cancelled") return
 
             setImportMessage({
                 type: "success",
-                text: dict.templates.exportSuccess.replace(
-                    "{count}",
-                    String(templates.length),
-                ),
+                text:
+                    saved === "download-started"
+                        ? dict.save.downloadStarted
+                        : dict.templates.exportSuccess.replace(
+                              "{count}",
+                              String(templates.length),
+                          ),
             })
             setTimeout(() => setImportMessage(null), 3000)
         } catch (error) {

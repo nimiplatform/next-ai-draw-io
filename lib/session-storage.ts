@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid"
+import { isNimiRuntimeConnected } from "./nimi/client"
 import {
     listDocuments,
     readDocument,
@@ -39,7 +40,7 @@ export interface SessionMetadata {
 }
 
 export function isStorageAvailable(): boolean {
-    return typeof window !== "undefined" && !!window.electronAPI
+    return typeof window !== "undefined" && isNimiRuntimeConnected()
 }
 
 export async function getAllSessionMetadata(): Promise<SessionMetadata[]> {

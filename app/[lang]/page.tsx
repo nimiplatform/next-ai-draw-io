@@ -40,13 +40,14 @@ export default function Home() {
     )
     const [isLoaded, setIsLoaded] = useState(false)
     const [isDrawioReady, setIsDrawioReady] = useState(false)
-    const [isElectron, setIsElectron] = useState(false)
+    const [usesBundledDrawio, setUsesBundledDrawio] = useState(false)
     const [drawioBaseUrl, setDrawioBaseUrl] = useState(
         process.env.NEXT_PUBLIC_DRAWIO_BASE_URL || "https://embed.diagrams.net",
     )
 
     const chatPanelRef = useRef<ImperativePanelHandle>(null)
-    const isMobileRef = useRef(false)
+    const mobileLayoutRef = useRef<boolean | null>(null)
+    const editorUi = isMobile ? "min" : drawioUi
 
     // Load preferences from localStorage after mount
     useEffect(() => {
@@ -80,14 +81,11 @@ export default function Home() {
             document.documentElement.classList.toggle("dark", prefersDark)
         }
 
-        // Detect Electron and use bundled draw.io files for offline use
+        // Use the same bundled editor on Desktop and Web by default.
         // Note: react-drawio uses `new URL(baseUrl)` so we need absolute URL
         // Include /index.html because Next.js doesn't auto-serve index.html for directories
-        const electronDetected =
-            !process.env.NEXT_PUBLIC_DRAWIO_BASE_URL &&
-            !!(window as unknown as { electronAPI?: unknown }).electronAPI
-        if (electronDetected) {
-            setIsElectron(true)
+        if (!process.env.NEXT_PUBLIC_DRAWIO_BASE_URL) {
+            setUsesBundledDrawio(true)
             setDrawioBaseUrl(`${window.location.origin}/drawio/index.html`)
         }
 
@@ -115,21 +113,21 @@ export default function Home() {
         resetDrawioReady()
     }
 
-    // Check mobile - reset draw.io before crossing breakpoint
-    const isInitialRenderRef = useRef(true)
+    // Compact screens use draw.io's supported minimal UI, so sidebars cannot
+    // consume the whole canvas. The matching iframe key guarantees a new
+    // handshake; DiagramProvider restores the current XML on that handshake.
     useEffect(() => {
         const checkMobile = () => {
-            const newIsMobile = window.innerWidth < 768
+            const mobile = window.innerWidth < 768
             if (
-                !isInitialRenderRef.current &&
-                newIsMobile !== isMobileRef.current
+                mobileLayoutRef.current !== null &&
+                mobile !== mobileLayoutRef.current
             ) {
                 setIsDrawioReady(false)
                 resetDrawioReady()
             }
-            isMobileRef.current = newIsMobile
-            isInitialRenderRef.current = false
-            setIsMobile(newIsMobile)
+            mobileLayoutRef.current = mobile
+            setIsMobile(mobile)
         }
 
         checkMobile()
@@ -164,7 +162,7 @@ export default function Home() {
     }, [])
 
     return (
-        <div className="h-screen bg-background relative overflow-hidden">
+        <div className="h-full bg-background relative overflow-hidden">
             <ResizablePanelGroup
                 id="main-panel-group"
                 direction={isMobile ? "vertical" : "horizontal"}
@@ -186,7 +184,7 @@ export default function Home() {
                                     className={`h-full w-full ${isDrawioReady ? "" : "invisible absolute inset-0"}`}
                                 >
                                     <DrawIoEmbed
-                                        key={`${drawioUi}-${darkMode}-${currentLang}-${isElectron}`}
+                                        key={`${editorUi}-${isMobile}-${darkMode}-${currentLang}-${usesBundledDrawio}`}
                                         ref={drawioRef}
                                         autosave
                                         onAutoSave={handleDiagramAutoSave}
@@ -194,7 +192,7 @@ export default function Home() {
                                         onLoad={handleDrawioLoad}
                                         baseUrl={drawioBaseUrl}
                                         urlParameters={{
-                                            ui: drawioUi,
+                                            ui: editorUi,
                                             spin: false,
                                             libraries: false,
                                             saveAndExit: false,
@@ -203,8 +201,8 @@ export default function Home() {
                                             dark:
                                                 darkMode || drawioUi === "dark",
                                             lang: currentLang,
-                                            // Enable offline mode in Electron to disable external service calls
-                                            ...(isElectron && {
+                                            // Bundled editing does not need external draw.io services.
+                                            ...(usesBundledDrawio && {
                                                 offline: true,
                                             }),
                                         }}

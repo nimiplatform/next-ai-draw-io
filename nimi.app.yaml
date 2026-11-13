@@ -3,6 +3,18 @@ display_name: Next AI Draw.io
 version: 0.4.23
 profile: standalone
 manifest_role: submitted-input
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:6002
+    host_source_directory: electron
+  web:
+    origin: https://127.0.0.1:4479
+    redirect_uri: https://127.0.0.1:4479/en
+    client_id: io.github.nimiplatform.next-ai-draw-io.web.dev
+    realm_environment_id: dev
+    realm_url: http://127.0.0.1:3002
+    official_web_url: http://localhost:3000
+    command: pnpm run dev:web-renderer
 app_access:
   - runtime.consume
 capability_contract_refs:
@@ -41,12 +53,8 @@ storage_policy:
   kind: app-owned-os-storage
   os_storage_disclosure:
     - path_pattern: User-selected export destinations
-      purpose: Drawing and template exports saved through system file dialogs
+      purpose: Drawing and template exports delivered through Desktop system file dialogs or explicit browser downloads
       expected_size_band: Up to 25 MB per drawing export
-local_development:
-  electron:
-    renderer_origin: http://127.0.0.1:6002
-    host_source_directory: electron
 metadata:
   summary: Create and edit draw.io diagrams with natural language, images and documents, then restore history or export your work.
   icon: resources/icon.png

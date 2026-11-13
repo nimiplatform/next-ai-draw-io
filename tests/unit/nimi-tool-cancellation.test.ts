@@ -2,6 +2,10 @@ import { renderHook } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import { useDiagramToolHandlers } from "../../hooks/use-diagram-tool-handlers"
 
+vi.mock("../../lib/nimi/client", () => ({
+    currentNimiSessionSignal: () => new AbortController().signal,
+}))
+
 it("does not apply an edit or report success after the user cancels while the canvas export is pending", async () => {
     const controller = new AbortController()
     let resolveExport: (value: string) => void = () => {

@@ -4,7 +4,6 @@ declare global {
         electronAPI?: {
             platform: NodeJS.Platform
             isElectron: boolean
-            onSessionInvalidated: (callback: () => void) => () => void
             onOpenSettings: (callback: () => void) => () => void
         }
     }

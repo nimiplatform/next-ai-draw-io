@@ -15,11 +15,11 @@ import { createDiagramTools } from "@/lib/diagram-tools"
 import { getSystemPrompt } from "@/lib/system-prompts"
 import { VALIDATION_SYSTEM_PROMPT } from "@/lib/validation-prompts"
 import { ValidationResultSchema } from "@/lib/validation-schema"
-import { currentNimiSessionSignal } from "./client"
 
 export async function createDiagramChatResponse(
     request: Request,
     model: LanguageModel,
+    sessionSignal: AbortSignal,
 ): Promise<Response> {
     const body = (await request.json()) as {
         messages: UIMessage[]
@@ -35,7 +35,7 @@ export async function createDiagramChatResponse(
     const validation = validateFileParts(body.messages)
     if (!validation.valid)
         return Response.json({ error: validation.error }, { status: 400 })
-    const signal = AbortSignal.any([request.signal, currentNimiSessionSignal()])
+    const signal = AbortSignal.any([request.signal, sessionSignal])
     signal.throwIfAborted()
     const instructions = getSystemPrompt(
         "Nimi",
@@ -128,6 +128,7 @@ Use the CURRENT XML as the source of truth for every edit, cell ID and shape cou
 export async function createDiagramValidationResponse(
     request: Request,
     model: LanguageModel,
+    sessionSignal: AbortSignal,
 ): Promise<Response> {
     const { imageData } = (await request.json()) as { imageData?: string }
     if (
@@ -159,7 +160,7 @@ export async function createDiagramValidationResponse(
         ],
         abortSignal: AbortSignal.any([
             request.signal,
-            currentNimiSessionSignal(),
+            sessionSignal,
             AbortSignal.timeout(60000),
         ]),
     })

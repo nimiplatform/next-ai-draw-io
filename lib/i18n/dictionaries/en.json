@@ -141,6 +141,7 @@
         "showQuickExamples": "Quick Examples"
     },
     "save": {
+        "downloadStarted": "Download started. Check your browser downloads.",
         "title": "Save Diagram",
         "description": "Choose a format and filename to save your diagram.",
         "format": "Format",
