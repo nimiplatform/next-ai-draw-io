@@ -458,6 +458,13 @@
     animation: check-pop 0.25s var(--ease-spring) forwards;
 }
 
+/* react-drawio's inline 400px minimum otherwise clips narrow/resized panels. */
+#main-panel-group .diagrams-iframe {
+    display: block;
+    min-width: 0 !important;
+    min-height: 0 !important;
+}
+
 /* Reduced motion support */
 @media (prefers-reduced-motion: reduce) {
     .animate-dialog-in,
