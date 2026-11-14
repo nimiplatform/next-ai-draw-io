@@ -40,7 +40,7 @@ export interface UseSessionManagerReturn {
     saveCurrentSession: (
         data: SessionData,
         forSessionId?: string | null,
-    ) => Promise<void>
+    ) => Promise<string | null>
     refreshSessions: () => Promise<void>
     clearCurrentSession: () => void
 }
@@ -62,6 +62,14 @@ export function useSessionManager(
     const [currentSession, setCurrentSession] = useState<ChatSession | null>(
         null,
     )
+    const currentRecord = useRef<ChatSession | null>(null)
+    const selectRecord = useCallback((record: ChatSession | null) => {
+        // Pending callbacks must compare against the current owner immediately,
+        // including the interval before React commits the new view.
+        currentRecord.current = record
+        setCurrentSession(record)
+        setCurrentSessionId(record?.id ?? null)
+    }, [])
     const [isLoading, setIsLoading] = useState(true)
     const [isAvailable, setIsAvailable] = useState(false)
 
@@ -94,23 +102,25 @@ export function useSessionManager(
                 return
             }
 
-            setIsAvailable(true)
-
             try {
                 // Load sessions list
                 const metadata = await getAllSessionMetadata()
+                sessionSignal.throwIfAborted()
                 setSessions(metadata)
 
                 // Only load a session if initialSessionId is provided (from URL param)
                 if (initialSessionId) {
                     const session = await getSession(initialSessionId)
+                    sessionSignal.throwIfAborted()
                     if (session) {
-                        setCurrentSession(session)
-                        setCurrentSessionId(session.id)
+                        selectRecord(session)
                     }
                     // If session not found, stay in blank state (URL has invalid session ID)
                 }
                 // If no initialSessionId, start with blank state (no auto-restore)
+                // Availability includes the requested record, not just an open
+                // storage connection. Saving before this point can erase its transcript.
+                setIsAvailable(true)
             } catch (error) {
                 setIsAvailable(false)
                 toast.error(
@@ -131,7 +141,8 @@ export function useSessionManager(
     // when clearCurrentSession() is called before URL updates
     useEffect(() => {
         if (!isInitializedRef.current) return // Wait for initial load
-        if (!isAvailable) return
+        if (!isAvailable || isLoading) return
+        if (initialSessionId === currentSessionId) return
 
         // Increment sequence to invalidate any pending async operations
         urlChangeSequenceRef.current++
@@ -150,13 +161,8 @@ export function useSessionManager(
 
                 if (session) {
                     // Only update if the session is different from current
-                    setCurrentSessionId((current) => {
-                        if (current !== session.id) {
-                            setCurrentSession(session)
-                            return session.id
-                        }
-                        return current
-                    })
+                    if (currentRecord.current?.id !== session.id)
+                        selectRecord(session)
                 }
             }
             // Removed: else clause that clears session
@@ -165,7 +171,7 @@ export function useSessionManager(
         }
 
         handleSessionIdChange()
-    }, [initialSessionId, isAvailable])
+    }, [initialSessionId, isAvailable, isLoading])
 
     // Refresh sessions on window focus (multi-tab sync)
     useEffect(() => {
@@ -179,27 +185,23 @@ export function useSessionManager(
     // Switch to a different session
     const switchSession = useCallback(
         async (id: string): Promise<SessionData | null> => {
-            if (id === currentSessionId) return null
-
-            // Save current session first if it has messages
-            if (currentSession && currentSession.messages.length > 0) {
-                sessionSignal.throwIfAborted()
-                await saveSession(currentSession)
-                sessionSignal.throwIfAborted()
-            }
+            if (id === currentRecord.current?.id) return null
+            // The UI saves its current drawing/transcript before switching.
+            // Re-saving this hook's older snapshot would overwrite newer edits.
+            const sequence = ++urlChangeSequenceRef.current
 
             // Load the target session
             sessionSignal.throwIfAborted()
             const session = await getSession(id)
             sessionSignal.throwIfAborted()
+            if (sequence !== urlChangeSequenceRef.current) return null
             if (!session) {
                 console.error("Session not found:", id)
                 return null
             }
 
             // Update state
-            setCurrentSession(session)
-            setCurrentSessionId(session.id)
+            selectRecord(session)
 
             return {
                 messages: session.messages,
@@ -209,7 +211,7 @@ export function useSessionManager(
                 diagramHistory: session.diagramHistory,
             }
         },
-        [currentSessionId, currentSession],
+        [selectRecord, sessionSignal],
     )
 
     // Delete a session
@@ -222,8 +224,7 @@ export function useSessionManager(
 
             // If deleting current session, clear state (caller will show new empty session)
             if (wasCurrentSession) {
-                setCurrentSession(null)
-                setCurrentSessionId(null)
+                selectRecord(null)
             }
 
             await refreshSessions()
@@ -239,15 +240,18 @@ export function useSessionManager(
         async (
             data: SessionData,
             forSessionId?: string | null,
-        ): Promise<void> => {
+        ): Promise<string | null> => {
             sessionSignal.throwIfAborted()
+            if (!isAvailable) return null
+            const currentSession = currentRecord.current
+            const currentSessionId = currentSession?.id ?? null
             // If forSessionId is provided, verify it matches current session
             // This prevents stale debounced saves from overwriting a newly switched session
             if (
                 forSessionId !== undefined &&
                 forSessionId !== currentSessionId
             ) {
-                return
+                return null
             }
 
             if (!currentSession) {
@@ -261,14 +265,25 @@ export function useSessionManager(
                     diagramHistory: data.diagramHistory,
                     title: extractTitle(data.messages),
                 }
-                await saveSession(newSession)
+                // Reserve this new document before yielding so another stale
+                // null-ID save cannot create a second conversation.
+                currentRecord.current = newSession
+                try {
+                    await saveSession(newSession)
+                } catch (error) {
+                    if (currentRecord.current === newSession)
+                        currentRecord.current = null
+                    throw error
+                }
                 sessionSignal.throwIfAborted()
                 await enforceSessionLimit()
                 sessionSignal.throwIfAborted()
-                setCurrentSession(newSession)
-                setCurrentSessionId(newSession.id)
+                if (currentRecord.current?.id === newSession.id)
+                    selectRecord(newSession)
                 await refreshSessions()
-                return
+                return currentRecord.current?.id === newSession.id
+                    ? newSession.id
+                    : null
             }
 
             // Update existing session
@@ -293,7 +308,8 @@ export function useSessionManager(
             sessionSignal.throwIfAborted()
             await saveSession(updatedSession)
             sessionSignal.throwIfAborted()
-            setCurrentSession(updatedSession)
+            if (currentRecord.current?.id === updatedSession.id)
+                selectRecord(updatedSession)
 
             // Update sessions list metadata
             setSessions((prev) =>
@@ -312,15 +328,18 @@ export function useSessionManager(
                         : s,
                 ),
             )
+            return currentRecord.current?.id === updatedSession.id
+                ? updatedSession.id
+                : null
         },
-        [currentSession, currentSessionId, refreshSessions],
+        [isAvailable, refreshSessions, selectRecord, sessionSignal],
     )
 
     // Clear current session state (for starting fresh without loading another session)
     const clearCurrentSession = useCallback(() => {
-        setCurrentSession(null)
-        setCurrentSessionId(null)
-    }, [])
+        ++urlChangeSequenceRef.current
+        selectRecord(null)
+    }, [selectRecord])
 
     return {
         sessions,

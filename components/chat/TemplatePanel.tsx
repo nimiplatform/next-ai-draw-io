@@ -391,6 +391,7 @@ export function TemplatePanel({
                     </button>
                     <input
                         ref={fileInputRef}
+                        data-nimi-file-kind="templates"
                         type="file"
                         accept="application/json,.json"
                         onChange={handleImport}

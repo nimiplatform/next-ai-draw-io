@@ -3,6 +3,7 @@ import { readWebDevelopment } from "@nimiplatform/app-tools/web"
 import type { NextConfig } from "next"
 import { parse } from "yaml"
 import packageJson from "./package.json"
+import { readMobileAccess } from "./scripts/mobile-config.mjs"
 
 const carrier = process.env.NIMI_DRAWIO_CARRIER ?? "desktop"
 if (carrier !== "desktop" && carrier !== "web")
@@ -14,7 +15,10 @@ const web =
 
 const nextConfig: NextConfig = {
     /* config options here */
-    output: "standalone",
+    output:
+        web && process.env.NIMI_DRAWIO_OPTIMIZED_WEB === "1"
+            ? undefined
+            : "standalone",
     distDir: web ? ".next-web" : ".next",
     outputFileTracingRoot: process.cwd(),
     // Native assets are already local. Serve their original bytes without writing
@@ -27,6 +31,10 @@ const nextConfig: NextConfig = {
         APP_VERSION: packageJson.version,
         NEXT_PUBLIC_NIMI_DRAWIO_CARRIER: carrier,
         NEXT_PUBLIC_NIMI_WEB_CONFIG: web ? JSON.stringify(web.config) : "",
+        NEXT_PUBLIC_NIMI_MOBILE_CONFIG:
+            web && process.env.NIMI_DEV_REALM === "local"
+                ? JSON.stringify(readMobileAccess("local"))
+                : "",
     },
     // Include instrumentation.ts in standalone build for Langfuse telemetry
     outputFileTracingIncludes: {

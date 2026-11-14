@@ -8,6 +8,10 @@
         "dev:web": "nimi-app dev --platform web",
         "dev:web-renderer": "node scripts/nimi-web.mjs dev",
         "build:web": "node scripts/nimi-web.mjs build",
+        "sync:android": "cap sync android",
+        "dev:android": "pnpm run sync:android && cap run android --no-sync",
+        "dev:mobile": "nimi-app dev --platform mobile --realm local",
+        "build:android:local": "node scripts/build-android-local.mjs",
         "dev": "nimi-app dev --shell electron",
         "build": "next build --webpack",
         "start": "next start --port 6001",
@@ -45,8 +49,12 @@
         "build:electron:windows": "node scripts/package-nimi-electron.mjs --target=windows-x86_64"
     },
     "dependencies": {
-        "@nimiplatform/kit": "^0.23.1-rc.1",
-        "@nimiplatform/sdk": "^0.23.1-rc.1"
+        "@nimiplatform/kit": "^0.24.0-rc.1",
+        "@nimiplatform/sdk": "^0.24.0-rc.2",
+        "@capacitor/android": "8.6.0",
+        "@capacitor/core": "8.6.0",
+        "@capacitor/app": "8.1.2",
+        "@capacitor/browser": "8.0.5"
     },
     "optionalDependencies": {
         "@tailwindcss/oxide-linux-x64-gnu": "^4.1.18",
@@ -70,9 +78,10 @@
         "@langfuse/otel": "^4.4.4",
         "@langfuse/tracing": "^4.4.9",
         "@next/third-parties": "^16.0.6",
-        "@nimiplatform/app-tools": "^0.15.1-rc.1",
+        "@nimiplatform/app-tools": "^0.16.0-rc.2",
         "@nimiplatform/nimi-coding": "0.7.0",
-        "@nimiplatform/sdk-adapter-vercel-ai": "^0.7.1-rc.1",
+        "@nimiplatform/sdk-adapter-vercel-ai": "^0.8.0-rc.1",
+        "@capacitor/cli": "8.6.0",
         "@opennextjs/cloudflare": "^1.17.1",
         "@opentelemetry/api": "^1.9.0",
         "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
@@ -108,7 +117,7 @@
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
-        "electron": "^44.5.1",
+        "electron": "^45.0.0",
         "esbuild": "0.28.2",
         "eslint": "9.39.5",
         "eslint-config-next": "16.1.6",

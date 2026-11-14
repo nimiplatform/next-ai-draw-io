@@ -557,6 +557,7 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
 
                             <input
                                 type="file"
+                                data-nimi-file-kind="attachments"
                                 ref={fileInputRef}
                                 className="hidden"
                                 onChange={handleFileChange}

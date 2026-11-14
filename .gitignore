@@ -88,3 +88,9 @@ data/
 
 # Canonical Nimi package outputs
 /dist/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/capacitor-cordova-android-plugins/
+/android/app/src/main/assets/
+/android/local.properties

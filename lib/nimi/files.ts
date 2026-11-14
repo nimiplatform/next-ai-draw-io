@@ -1,6 +1,7 @@
 import { invokeShell } from "@nimiplatform/kit/shell/renderer/bridge"
 import { asNimiError } from "@nimiplatform/sdk"
 import { currentNimiSessionSignal } from "./client"
+import { currentDrawingWorkspace } from "./remote-workspace"
 
 export type ExportResult = "saved" | "download-started" | "cancelled"
 
@@ -21,6 +22,8 @@ export async function saveExport(
                             : "application/xml",
                     })
         signal.throwIfAborted()
+        const workspace = currentDrawingWorkspace()
+        if (workspace?.android) return workspace.saveFile(blob, filename)
         const url = URL.createObjectURL(blob)
         const link = document.createElement("a")
         link.href = url

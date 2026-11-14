@@ -8,7 +8,7 @@ import {
     PanelRightOpen,
     Settings,
 } from "lucide-react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import type React from "react"
 import {
     useCallback,
@@ -40,7 +40,9 @@ import {
     currentNimiIdentityKey,
     currentNimiSessionSignal,
 } from "@/lib/nimi/client"
+import { readDrawingDraft } from "@/lib/nimi/remote-workspace"
 import { isPdfFile, isTextFile } from "@/lib/pdf-utils"
+import { replaceSessionRoute } from "@/lib/session-route"
 import { sanitizeMessages } from "@/lib/session-storage"
 import type { UrlData } from "@/lib/url-utils"
 import { type FileData, useFileProcessor } from "@/lib/use-file-processor"
@@ -130,11 +132,10 @@ export default function ChatPanel({
         captureValidationPng,
         diagramHistory,
         setDiagramHistory,
+        persistDiagramRef,
     } = useDiagram()
 
     const dict = useDictionary()
-    const router = useRouter()
-    const pathname = usePathname()
     const searchParams = useSearchParams()
     const urlSessionId = searchParams.get("session")
 
@@ -184,6 +185,7 @@ export default function ChatPanel({
         `${SESSION_STORAGE_INPUT_KEY}:${currentNimiIdentityKey()}`,
     ).current
     const sessionSignal = useRef(currentNimiSessionSignal()).current
+    const initialDrawingDraft = useRef(readDrawingDraft<string>("diagram"))
     const stoppedByUser = useRef(false)
     const generationController = useRef(new AbortController())
     const beginGeneration = () => {
@@ -514,7 +516,10 @@ export default function ChatPanel({
                 diagramXml: string
                 diagramHistory?: { svg: string; xml: string }[]
             } | null,
+            ownerSessionId: string | null,
         ) => {
+            // Synchronous drawing drafts belong to the destination conversation.
+            replaceSessionRoute(ownerSessionId)
             const hasRealDiagram = isRealDiagram(data?.diagramXml)
             if (data) {
                 // Mark all message IDs as loaded from session
@@ -589,7 +594,15 @@ export default function ChatPanel({
             if (currentSession) {
                 // Restore from session manager (IndexedDB)
                 justLoadedSessionRef.current = true
-                syncUIWithSession(currentSession)
+                syncUIWithSession(
+                    initialDrawingDraft.current === undefined
+                        ? currentSession
+                        : {
+                              ...currentSession,
+                              diagramXml: initialDrawingDraft.current,
+                          },
+                    currentSession.id,
+                )
             }
             // Initialize lastSyncedSessionIdRef to prevent sync effect from firing immediately
             lastSyncedSessionIdRef.current = sessionManager.currentSessionId
@@ -625,9 +638,9 @@ export default function ChatPanel({
         // Sync UI with new session
         if (newSession) {
             justLoadedSessionRef.current = true
-            syncUIWithSession(newSession)
+            syncUIWithSession(newSession, newSession.id)
         } else if (!newSession) {
-            syncUIWithSession(null)
+            syncUIWithSession(null, null)
         }
     }, [
         isRestored,
@@ -650,8 +663,45 @@ export default function ChatPanel({
     const saveCurrentSessionRef = useRef(saveCurrentSession)
     saveCurrentSessionRef.current = saveCurrentSession
 
+    useLayoutEffect(() => {
+        if (!sessionIsAvailable || !isRestored) return
+        const selectedId = currentSessionId
+        const persist = async (xml: string) => {
+            sessionSignal.throwIfAborted()
+            if (localStorageDebounceRef.current)
+                clearTimeout(localStorageDebounceRef.current)
+            // Invalidates a callback that has already entered thumbnail await.
+            // clearTimeout alone cannot stop that older snapshot from writing.
+            localStorageDebounceRef.current = null
+            const data = await buildSessionData({ withThumbnail: false })
+            const savedId = await saveCurrentSessionRef.current(
+                { ...data, diagramXml: xml },
+                selectedId,
+            )
+            sessionSignal.throwIfAborted()
+            if (!savedId)
+                throw new Error(
+                    "The conversation changed. Inspect the saved work before exporting again.",
+                )
+            chartXMLRef.current = xml
+            replaceSessionRoute(savedId)
+        }
+        persistDiagramRef.current = persist
+        return () => {
+            if (persistDiagramRef.current === persist)
+                persistDiagramRef.current = null
+        }
+    }, [
+        sessionIsAvailable,
+        isRestored,
+        currentSessionId,
+        buildSessionData,
+        sessionSignal,
+        persistDiagramRef,
+    ])
+
     useEffect(() => {
-        if (!hasRestoredRef.current) return
+        if (!isRestored) return
         if (!sessionIsAvailable) return
         // Only save when not actively streaming to avoid write storms
         if (status === "streaming" || status === "submitted") return
@@ -676,13 +726,14 @@ export default function ChatPanel({
             justLoadedSessionIdRef.current === scheduledForSessionId
 
         // Debounce: save after 1 second of no changes
-        localStorageDebounceRef.current = setTimeout(async () => {
+        const pendingSave = setTimeout(async () => {
             try {
                 if (messages.length > 0 || hasDiagramNow) {
                     const sessionData = await buildSessionData({
                         // Only capture thumbnail if there was a diagram AND this isn't a no-diagram session
                         withThumbnail: hasDiagramNow && !isNodiagramSession,
                     })
+                    if (localStorageDebounceRef.current !== pendingSave) return
                     await saveCurrentSessionRef.current(
                         sessionData,
                         scheduledForSessionId,
@@ -692,12 +743,13 @@ export default function ChatPanel({
                 console.error("Failed to save session:", error)
             }
         }, LOCAL_STORAGE_DEBOUNCE_MS)
+        localStorageDebounceRef.current = pendingSave
 
         // Cleanup on unmount
         return () => {
-            if (localStorageDebounceRef.current) {
-                clearTimeout(localStorageDebounceRef.current)
-            }
+            clearTimeout(pendingSave)
+            if (localStorageDebounceRef.current === pendingSave)
+                localStorageDebounceRef.current = null
         }
     }, [
         chartXML,
@@ -706,17 +758,16 @@ export default function ChatPanel({
         sessionIsAvailable,
         currentSessionId,
         buildSessionData,
+        isRestored,
     ])
 
     // Update URL when a new session is created (first message sent)
     useEffect(() => {
         if (sessionManager.currentSessionId && !urlSessionId) {
             // A session was created but URL doesn't have the session param yet
-            router.replace(`?session=${sessionManager.currentSessionId}`, {
-                scroll: false,
-            })
+            replaceSessionRoute(sessionManager.currentSessionId)
         }
-    }, [sessionManager.currentSessionId, urlSessionId, router])
+    }, [sessionManager.currentSessionId, urlSessionId])
 
     // Save session ID to localStorage
     useEffect(() => {
@@ -726,7 +777,7 @@ export default function ChatPanel({
     // Save session when page becomes hidden (tab switch, close, navigate away)
     // This is more reliable than beforeunload for async IndexedDB operations
     useEffect(() => {
-        if (!sessionManager.isAvailable) return
+        if (!sessionManager.isAvailable || !isRestored) return
 
         const handleVisibilityChange = async () => {
             if (
@@ -740,7 +791,10 @@ export default function ChatPanel({
                     const sessionData = await buildSessionData({
                         withThumbnail: false,
                     })
-                    await sessionManager.saveCurrentSession(sessionData)
+                    await sessionManager.saveCurrentSession(
+                        sessionData,
+                        sessionManager.currentSessionId,
+                    )
                 } catch (error) {
                     console.error(
                         "Failed to save session on visibility change:",
@@ -756,7 +810,7 @@ export default function ChatPanel({
                 "visibilitychange",
                 handleVisibilityChange,
             )
-    }, [sessionManager, buildSessionData])
+    }, [sessionManager, buildSessionData, isRestored])
 
     const onFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
@@ -864,7 +918,7 @@ export default function ChatPanel({
             if (!sessionManager.isAvailable) return
 
             // Save current session before switching
-            if (messages.length > 0) {
+            if (messages.length > 0 || isRealDiagram(chartXMLRef.current)) {
                 const sessionData = await buildSessionData({
                     withThumbnail: true,
                 })
@@ -888,11 +942,10 @@ export default function ChatPanel({
                     justLoadedSessionIdRef.current = null
                 }
                 setValidationStates({}) // Clear validation states when switching sessions
-                syncUIWithSession(sessionData)
-                router.replace(`?session=${sessionId}`, { scroll: false })
+                syncUIWithSession(sessionData, sessionId)
             }
         },
-        [sessionManager, messages, buildSessionData, syncUIWithSession, router],
+        [sessionManager, messages, buildSessionData, syncUIWithSession],
     )
 
     // Handle session deletion from history dropdown
@@ -903,11 +956,10 @@ export default function ChatPanel({
 
             if (result.wasCurrentSession) {
                 // Deleted current session - clear UI and URL
-                syncUIWithSession(null)
-                router.replace(pathname, { scroll: false })
+                syncUIWithSession(null, null)
             }
         },
-        [sessionManager, syncUIWithSession, router, pathname],
+        [sessionManager, syncUIWithSession],
     )
 
     const handleNewChat = useCallback(async () => {
@@ -924,6 +976,7 @@ export default function ChatPanel({
         // Clear session manager state BEFORE clearing URL to prevent race condition
         // (otherwise the URL update effect would restore the old session URL)
         sessionManager.clearCurrentSession()
+        replaceSessionRoute(null)
 
         // Clear UI state (can't use syncUIWithSession here because we also need to clear files)
         setMessages([])
@@ -941,9 +994,6 @@ export default function ChatPanel({
         sessionStorage.removeItem(inputStorageKey)
         toast.success(dict.dialogs.clearSuccess)
 
-        // Clear URL param to show blank state
-        router.replace(pathname, { scroll: false })
-
         // After starting a fresh chat, move focus back to the chat input
         setShouldFocusInput(true)
     }, [
@@ -953,11 +1003,9 @@ export default function ChatPanel({
         setSessionId,
         sessionManager,
         messages,
-        router,
         dict.dialogs.clearSuccess,
         buildSessionData,
         setDiagramHistory,
-        pathname,
     ])
 
     // Handle sending a template directly (called from TemplatePanel)
@@ -1400,7 +1448,11 @@ export default function ChatPanel({
                     </div>
                 )}
                 <ChatInput
-                    initializing={!editorPreferences.ready}
+                    initializing={
+                        !editorPreferences.ready ||
+                        !sessionIsAvailable ||
+                        !isRestored
+                    }
                     input={input}
                     status={status}
                     onSubmit={onFormSubmit}

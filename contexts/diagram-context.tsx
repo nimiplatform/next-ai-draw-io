@@ -1,12 +1,17 @@
 "use client"
 
 import type React from "react"
-import { createContext, useContext, useEffect, useRef, useState } from "react"
+import { createContext, useContext, useRef, useState } from "react"
 import type { DrawIoEmbedRef, EventExport } from "react-drawio"
 import { toast } from "sonner"
 import type { ExportFormat } from "@/components/save-dialog"
 import { useDictionary } from "@/hooks/use-dictionary"
+import { expandDrawingDocument } from "@/lib/drawio-document"
 import { saveExport } from "@/lib/nimi/files"
+import {
+    readDrawingDraft,
+    writeDrawingDraft,
+} from "@/lib/nimi/remote-workspace"
 import {
     extractDiagramXML,
     hasDiagramCells,
@@ -24,6 +29,9 @@ interface DiagramContextType {
     handleExportWithoutHistory: () => void
     resolverRef: React.MutableRefObject<((value: string) => void) | null>
     drawioRef: React.MutableRefObject<DrawIoEmbedRef | null>
+    persistDiagramRef: React.MutableRefObject<
+        ((xml: string) => Promise<void>) | null
+    >
     handleDiagramExport: (data: EventExport) => void
     handleDiagramAutoSave: (data: { xml?: string }) => void
     clearDiagram: () => void
@@ -46,7 +54,9 @@ const DiagramContext = createContext<DiagramContextType | undefined>(undefined)
 
 export function DiagramProvider({ children }: { children: React.ReactNode }) {
     const dict = useDictionary()
-    const [chartXML, setChartXML] = useState<string>("")
+    const [chartXML, setChartXML] = useState<string>(
+        () => readDrawingDraft<string>("diagram") || "",
+    )
     const [latestSvg, setLatestSvg] = useState<string>("")
     const [diagramHistory, setDiagramHistory] = useState<
         { svg: string; xml: string }[]
@@ -61,8 +71,17 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
     // Track if we're expecting an export for history (user-initiated)
     const expectHistoryExportRef = useRef<boolean>(false)
     // Track latest chartXML for restoration after remount
-    const chartXMLRef = useRef<string>("")
+    const chartXMLRef = useRef<string>(chartXML)
     const thumbnailResolverRef = useRef<((svg: string) => void) | null>(null)
+    const persistDiagramRef = useRef<((xml: string) => Promise<void>) | null>(
+        null,
+    )
+    const fileExportSequence = useRef(0)
+    const updateDrawingXml = (xml: string) => {
+        chartXMLRef.current = xml
+        writeDrawingDraft("diagram", xml)
+        setChartXML(xml)
+    }
 
     const onDrawioLoad = () => {
         // Only set ready state once to prevent infinite loops
@@ -71,7 +90,7 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
         setIsDrawioReady(true)
         // Restore diagram after remount (e.g., theme/UI change)
         if (drawioRef.current && isRealDiagram(chartXMLRef.current)) {
-            drawioRef.current.load({ xml: chartXMLRef.current })
+            drawioRef.current.load({ xml: chartXMLRef.current, autosave: true })
         }
     }
 
@@ -80,16 +99,12 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
         setIsDrawioReady(false)
     }
 
-    // Keep chartXMLRef in sync with state for restoration after remount
-    useEffect(() => {
-        chartXMLRef.current = chartXML
-    }, [chartXML])
-
     // Track if we're expecting an export for file save (stores raw export data)
     const saveResolverRef = useRef<{
-        resolver: ((data: string, fullDiagramXML?: string) => void) | null
-        format: ExportFormat | null
-    }>({ resolver: null, format: null })
+        requestId: string
+        started: boolean
+        resolver: (data: string, fullDiagramXML: string) => Promise<void>
+    } | null>(null)
 
     const handleExport = () => {
         if (drawioRef.current) {
@@ -199,12 +214,12 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
         }
 
         // Keep chartXML in sync even when diagrams are injected (e.g., display_diagram tool)
-        chartXMLRef.current = xmlToLoad
-        setChartXML(xmlToLoad)
+        updateDrawingXml(xmlToLoad)
 
         if (drawioRef.current) {
             drawioRef.current.load({
                 xml: xmlToLoad,
+                autosave: true,
             })
         }
 
@@ -212,6 +227,17 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
     }
 
     const handleDiagramExport = (data: EventExport) => {
+        const pending = saveResolverRef.current
+        if (pending && data.message?.message === pending.requestId) {
+            if (!pending.started) {
+                pending.started = true
+                void pending.resolver(data.data, data.xml).finally(() => {
+                    if (saveResolverRef.current === pending)
+                        saveResolverRef.current = null
+                })
+            }
+            return
+        }
         if (
             thumbnailResolverRef.current &&
             data.data?.startsWith("data:image/svg+xml")
@@ -224,19 +250,6 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
             pngResolverRef.current(data.data)
             pngResolverRef.current = null
             return
-        }
-
-        // Handle save to file if requested (process raw data before extraction)
-        if (saveResolverRef.current.resolver) {
-            const format = saveResolverRef.current.format
-            saveResolverRef.current.resolver(data.data, data.xml)
-            saveResolverRef.current = { resolver: null, format: null }
-            // For non-xmlsvg formats, skip XML extraction as it will fail
-            // Only drawio (which uses xmlsvg internally) has the content attribute
-            // xmlsvg is saved directly as SVG file, no need for extraction
-            if (format === "png" || format === "svg" || format === "xmlsvg") {
-                return
-            }
         }
 
         // Don't write chartXML here: exports don't change the diagram, and
@@ -277,8 +290,7 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
         if (!isDrawioReady && isRealDiagram(chartXML)) {
             return
         }
-        chartXMLRef.current = data.xml
-        setChartXML(data.xml)
+        updateDrawingXml(data.xml)
     }
 
     const clearDiagram = () => {
@@ -299,43 +311,60 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
             console.warn("Draw.io editor not ready")
             return
         }
+        const persist = persistDiagramRef.current
+        if (!persist || saveResolverRef.current) {
+            toast.error(
+                "Wait for the conversation or current export to finish before saving.",
+            )
+            return
+        }
 
         // Map format to draw.io export format
         const drawioFormat =
             format === "drawio" || format === "xmlsvg" ? "xmlsvg" : format
+        const requestId = `drawing-save-${++fileExportSequence.current}`
 
         // Set up the resolver before triggering export
         saveResolverRef.current = {
-            resolver: async (exportData: string, fullDiagramXML?: string) => {
-                let fileContent: string | Blob
-                let extension: string
-
-                if (format === "drawio") {
-                    // Prefer the complete document from the export event so all pages are saved.
-                    const xml = fullDiagramXML?.trim()
-                        ? fullDiagramXML
-                        : extractDiagramXML(exportData)
-                    let xmlContent = xml
-                    if (!xml.includes("<mxfile")) {
-                        xmlContent = `<mxfile><diagram name="Page-1" id="page-1">${xml}</diagram></mxfile>`
-                    }
-                    fileContent = xmlContent
-                    extension = ".drawio"
-                } else if (format === "png") {
-                    // PNG data comes as base64 data URL
-                    fileContent = exportData
-                    extension = ".png"
-                } else if (format === "xmlsvg") {
-                    // Editable SVG: pass data URL directly (like PNG)
-                    fileContent = exportData
-                    extension = ".drawio.svg"
-                } else {
-                    // SVG format (view-only)
-                    fileContent = exportData
-                    extension = ".svg"
-                }
-
+            requestId,
+            started: false,
+            resolver: async (exportData: string, fullDiagramXML: string) => {
                 try {
+                    if (!fullDiagramXML?.trim())
+                        throw new Error(
+                            "The editor did not include the complete drawing in this export.",
+                        )
+                    const snapshot = expandDrawingDocument(fullDiagramXML)
+                    // File picking may end this Runtime scope. Persist this exact
+                    // complete snapshot before opening any OS destination.
+                    await persist(snapshot)
+                    updateDrawingXml(snapshot)
+                    let fileContent: string | Blob
+                    let extension: string
+
+                    if (format === "drawio") {
+                        // Prefer the complete document from the export event so all pages are saved.
+                        const xml = fullDiagramXML
+                        let xmlContent = xml
+                        if (!xml.includes("<mxfile")) {
+                            xmlContent = `<mxfile><diagram name="Page-1" id="page-1">${xml}</diagram></mxfile>`
+                        }
+                        fileContent = xmlContent
+                        extension = ".drawio"
+                    } else if (format === "png") {
+                        // PNG data comes as base64 data URL
+                        fileContent = exportData
+                        extension = ".png"
+                    } else if (format === "xmlsvg") {
+                        // Editable SVG: pass data URL directly (like PNG)
+                        fileContent = exportData
+                        extension = ".drawio.svg"
+                    } else {
+                        // SVG format (view-only)
+                        fileContent = exportData
+                        extension = ".svg"
+                    }
+
                     const saved = await saveExport(
                         `${filename}${extension}`,
                         fileContent,
@@ -358,11 +387,13 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
                     )
                 }
             },
-            format,
         }
 
         // Export diagram - callback will be handled in handleDiagramExport
-        drawioRef.current.exportDiagram({ format: drawioFormat })
+        drawioRef.current.exportDiagram({
+            format: drawioFormat,
+            message: requestId,
+        })
     }
 
     return (
@@ -377,6 +408,7 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
                 handleExportWithoutHistory,
                 resolverRef,
                 drawioRef,
+                persistDiagramRef,
                 handleDiagramExport,
                 handleDiagramAutoSave,
                 clearDiagram,

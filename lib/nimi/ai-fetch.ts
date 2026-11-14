@@ -1,5 +1,5 @@
 import { createNimiLocalAppVercelLanguageModel } from "@nimiplatform/sdk-adapter-vercel-ai"
-import { currentNimiScope } from "./client"
+import { currentNimiScope, drawingAI } from "./client"
 import {
     createDiagramChatResponse,
     createDiagramValidationResponse,
@@ -15,7 +15,7 @@ export const nimiAIFetch: typeof fetch = async (input, init) => {
         throw new Error("Unsupported drawing AI request.")
     }
     const model = createNimiLocalAppVercelLanguageModel({
-        ai: scope.client.ai,
+        ai: drawingAI(scope),
         executionMode: "sync",
     })
     try {

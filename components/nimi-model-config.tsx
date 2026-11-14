@@ -10,7 +10,11 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog"
 import { useDictionary } from "@/hooks/use-dictionary"
-import { currentNimiSessionSignal, getNimiClient } from "@/lib/nimi/client"
+import {
+    currentNimiSessionSignal,
+    getNimiClient,
+    toSdkInput,
+} from "@/lib/nimi/client"
 
 export function NimiModelConfig({
     open,
@@ -67,7 +71,7 @@ export function NimiModelConfig({
                     listOptions={async (query) => {
                         try {
                             return await getNimiClient().aiConfig.listOptions(
-                                query,
+                                toSdkInput(query),
                             )
                         } catch (error) {
                             const detail = asNimiError(error)
@@ -88,8 +92,9 @@ export function NimiModelConfig({
                     }}
                     onOverwrite={async (input) => {
                         const signal = currentNimiSessionSignal()
-                        const result =
-                            await getNimiClient().aiConfig.overwrite(input)
+                        const result = await getNimiClient().aiConfig.overwrite(
+                            toSdkInput(input),
+                        )
                         signal.throwIfAborted()
                         await refresh()
                         return result

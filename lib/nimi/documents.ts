@@ -1,4 +1,4 @@
-import { currentNimiSessionSignal, getNimiClient } from "./client"
+import { currentNimiSessionSignal, getNimiClient, toSdkInput } from "./client"
 
 export type DocumentCollection = "sessions" | "templates" | "preferences"
 function documentPath(collection: DocumentCollection, id: string): string {
@@ -16,11 +16,13 @@ async function listPaths(
     let cursor: string | undefined
     do {
         signal.throwIfAborted()
-        const page = await client.storage.assets.list({
-            prefix: `drawio/${collection}/`,
-            pageSize: 100,
-            ...(cursor ? { cursor } : {}),
-        })
+        const page = await client.storage.assets.list(
+            toSdkInput({
+                prefix: `drawio/${collection}/`,
+                pageSize: 100,
+                ...(cursor ? { cursor } : {}),
+            }),
+        )
         signal.throwIfAborted()
         paths.push(
             ...page.assets
@@ -38,7 +40,9 @@ async function readPath<T>(
     client: ReturnType<typeof getNimiClient>,
 ): Promise<T> {
     signal.throwIfAborted()
-    const result = await client.storage.assets.read({ relativePath })
+    const result = await client.storage.assets.read(
+        toSdkInput({ relativePath }),
+    )
     const decoder = new TextDecoder()
     let content = ""
     for await (const bytes of result.body) {
@@ -114,12 +118,14 @@ export async function writeDocument<T>(
     const relativePath = documentPath(collection, id)
     const bytes = new TextEncoder().encode(JSON.stringify(value))
     return mutateDocument(relativePath, signal, async () => {
-        await client.storage.assets.write({
-            relativePath,
-            body: bytes,
-            mediaType: "application/json",
-            overwrite: true,
-        })
+        await client.storage.assets.write(
+            toSdkInput({
+                relativePath,
+                body: bytes,
+                mediaType: "application/json",
+                overwrite: true,
+            }),
+        )
     })
 }
 

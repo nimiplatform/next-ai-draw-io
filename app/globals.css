@@ -466,6 +466,29 @@
 }
 
 /* Reduced motion support */
+.nimi-drawing-workspace {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+}
+.nimi-drawing-file-panel {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+.nimi-drawing-file-panel button {
+    min-height: 44px;
+    padding: 8px 12px;
+    margin: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+.nimi-drawing-file-panel button:disabled {
+    opacity: 0.5;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-dialog-in,
     .animate-dialog-out,

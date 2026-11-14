@@ -475,6 +475,14 @@ export function ChatMessageDisplay({
                             })
                         }
 
+                        // Restored tool calls describe past work. The saved
+                        // drawing may contain later manual edits or a version
+                        // explicitly chosen by the user; do not execute history.
+                        if (loadedMessageIdsRef?.current.has(message.id)) {
+                            processedToolCalls.current.add(toolCallId)
+                            return
+                        }
+
                         if (
                             part.type === "tool-display_diagram" &&
                             input?.xml
@@ -660,7 +668,7 @@ export function ChatMessageDisplay({
         // The cleanup runs on every re-render (when messages changes),
         // which would cancel the timeout before it fires.
         // Let the timeouts complete naturally - they're harmless if component unmounts.
-    }, [messages, handleDisplayChart, chartXML])
+    }, [messages, handleDisplayChart, chartXML, loadedMessageIdsRef])
 
     return (
         <ScrollArea className="h-full w-full scrollbar-thin">

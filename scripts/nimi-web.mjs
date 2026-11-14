@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
+import { resolveDevelopmentRealm } from "@nimiplatform/app-tools/development"
 import { readWebDevelopment } from "@nimiplatform/app-tools/web"
 import { parse } from "yaml"
 import { nextServerEnvironment } from "../electron/main/nimi-launch.ts"
@@ -14,6 +15,8 @@ if (existsSync(envPath)) process.loadEnvFile(envPath)
 const { site } = readWebDevelopment(
     parse(readFileSync(path.join(root, "nimi.app.yaml"), "utf8")),
 )
+const selectedRealm = resolveDevelopmentRealm()
+const optimized = process.env.NIMI_DRAWIO_OPTIMIZED_WEB === "1"
 const args =
     mode === "build"
         ? ["build", "--webpack"]
@@ -41,15 +44,26 @@ function required(key) {
 const require = createRequire(import.meta.url)
 const child = spawn(
     process.execPath,
-    [require.resolve("next/dist/bin/next"), ...args],
+    optimized && mode === "dev"
+        ? [path.join(root, "scripts/serve-web.mjs")]
+        : [require.resolve("next/dist/bin/next"), ...args],
     {
         cwd: root,
         stdio: "inherit",
         windowsHide: true,
         env: {
             ...nextServerEnvironment(Number(site.port), process.env),
-            NODE_ENV: mode === "dev" ? "development" : "production",
+            NODE_ENV:
+                mode === "dev" && !optimized ? "development" : "production",
             NIMI_DRAWIO_CARRIER: "web",
+            NIMI_DEV_REALM: selectedRealm.name,
+            ...(optimized ? { NIMI_DRAWIO_OPTIMIZED_WEB: "1" } : {}),
+            ...(mode === "dev"
+                ? {
+                      NIMI_WEB_TLS_KEY: required("NIMI_WEB_TLS_KEY"),
+                      NIMI_WEB_TLS_CERT: required("NIMI_WEB_TLS_CERT"),
+                  }
+                : {}),
         },
     },
 )

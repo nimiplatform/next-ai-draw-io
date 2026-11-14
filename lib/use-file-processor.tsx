@@ -1,7 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import {
+    readDrawingDraft,
+    writeDrawingDraft,
+} from "@/lib/nimi/remote-workspace"
 import {
     extractPdfText,
     extractTextFileContent,
@@ -21,8 +25,17 @@ export interface FileData {
  * Handles text extraction, character limit validation, and cleanup.
  */
 export function useFileProcessor() {
-    const [files, setFiles] = useState<File[]>([])
+    const [files, setFiles] = useState<File[]>(
+        () => readDrawingDraft<File[]>("attachments") || [],
+    )
     const [pdfData, setPdfData] = useState<Map<File, FileData>>(new Map())
+    useEffect(() => {
+        writeDrawingDraft("attachments", files)
+    }, [files])
+    // Only local parsing resumes; no model request is submitted on reconnection.
+    useEffect(() => {
+        if (files.length) void handleFileChange(files)
+    }, [])
 
     const handleFileChange = async (newFiles: File[]) => {
         setFiles(newFiles)

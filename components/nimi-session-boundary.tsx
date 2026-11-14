@@ -1,5 +1,6 @@
 "use client"
 
+import { Capacitor } from "@capacitor/core"
 import {
     NimiAccountControl,
     NimiAppAccessGate,
@@ -11,9 +12,23 @@ import { type ReactNode, useEffect, useState } from "react"
 import { DiagramProvider } from "@/contexts/diagram-context"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { bindNimiSession } from "@/lib/nimi/client"
+import {
+    DrawingDocument,
+    RemoteDrawingWorkspace,
+} from "./nimi-remote-workspace"
 
 async function createSession(): Promise<NimiAppSession> {
     if (process.env.NEXT_PUBLIC_NIMI_DRAWIO_CARRIER === "web") {
+        if (Capacitor.getPlatform() === "android") {
+            const { createMobileNimiAppSession } = await import(
+                "@nimiplatform/kit/auth/app/mobile"
+            )
+            return createMobileNimiAppSession(
+                JSON.parse(
+                    process.env.NEXT_PUBLIC_NIMI_MOBILE_CONFIG || "null",
+                ),
+            )
+        }
         const { createWebNimiAppSession } = await import(
             "@nimiplatform/kit/auth/app/web"
         )
@@ -32,7 +47,17 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
     const dict = useDictionary()
     const [session, setSession] = useState<NimiAppSession | null>(null)
     const [error, setError] = useState("")
+    const [documentMode, setDocumentMode] = useState(false)
+    const [android, setAndroid] = useState(false)
     useEffect(() => {
+        if (
+            window.parent !== window &&
+            window.parent.location.origin === location.origin &&
+            window.parent.nimiDrawingDocument
+        ) {
+            setDocumentMode(true)
+            return
+        }
         let stopped = false
         let created: NimiAppSession | undefined
         let unbind = () => {}
@@ -44,6 +69,7 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
                 }
                 created = value
                 unbind = bindNimiSession(value)
+                setAndroid(Capacitor.getPlatform() === "android")
                 setSession(value)
                 void value.start()
             })
@@ -60,6 +86,7 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
         }
     }, [])
 
+    if (documentMode) return <DrawingDocument>{children}</DrawingDocument>
     if (pathname.includes("/about")) return children
     if (!session)
         return (
@@ -77,19 +104,26 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
                         <NimiAccountControl language={language} hideSignedOut />
                     </header>
                 )}
-                <NimiAppAccessGate
-                    title="Next AI Draw.io"
-                    language={language}
-                    externalAccountControl={remote}
-                >
-                    {(scope) => (
-                        <DiagramProvider key={scope.viewKey}>
-                            <div className="nimi-drawing-content">
-                                {children}
-                            </div>
-                        </DiagramProvider>
-                    )}
-                </NimiAppAccessGate>
+                {remote ? (
+                    <RemoteDrawingWorkspace
+                        android={android}
+                        language={language}
+                    />
+                ) : (
+                    <NimiAppAccessGate
+                        title="Next AI Draw.io"
+                        language={language}
+                        externalAccountControl={remote}
+                    >
+                        {(scope) => (
+                            <DiagramProvider key={scope.viewKey}>
+                                <div className="nimi-drawing-content">
+                                    {children}
+                                </div>
+                            </DiagramProvider>
+                        )}
+                    </NimiAppAccessGate>
+                )}
             </div>
         </NimiAppSessionProvider>
     )

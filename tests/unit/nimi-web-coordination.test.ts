@@ -1,6 +1,10 @@
 // @vitest-environment node
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { forwardNimiCoordination } from "../../lib/nimi/web-coordination"
+
+beforeEach(() => {
+    vi.stubEnv("NIMI_DEV_REALM", "local")
+})
 
 afterEach(() => {
     vi.unstubAllEnvs()

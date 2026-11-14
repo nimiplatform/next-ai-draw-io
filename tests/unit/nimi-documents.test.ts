@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
     beforeWrite: vi.fn(),
 }))
 vi.mock("../../lib/nimi/client", () => ({
+    toSdkInput: <T>(input: T) => input,
     currentNimiSessionSignal: () => state.controller.signal,
     getNimiClient: () => ({
         storage: {
