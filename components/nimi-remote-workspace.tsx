@@ -20,10 +20,44 @@ import {
     type DrawingWorkspace,
     watchDrawingFileInputs,
 } from "@/lib/nimi/remote-workspace"
+import { STORAGE_KEYS } from "@/lib/storage"
+
+function preferredDocumentLocale(): string {
+    try {
+        const stored = localStorage.getItem(STORAGE_KEYS.locale)
+        if (stored && ["en", "zh", "ja", "zh-Hant"].includes(stored)) {
+            return stored
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    const nav =
+        typeof navigator !== "undefined"
+            ? navigator.language.toLowerCase()
+            : "en"
+    if (/^zh-(hant|tw|hk|mo)\b/.test(nav)) return "zh-Hant"
+    if (nav.startsWith("zh")) return "zh"
+    if (nav.startsWith("ja")) return "ja"
+    return "en"
+}
 
 function documentRoute() {
     const url = new URL(location.href)
     url.searchParams.delete("nimi-document")
+    for (const oauthKey of [
+        "code",
+        "state",
+        "iss",
+        "error",
+        "error_description",
+    ]) {
+        url.searchParams.delete(oauthKey)
+    }
+    if (url.pathname === "/") {
+        const slash =
+            process.env.NEXT_PUBLIC_NIMI_DRAWIO_STATIC_EXPORT === "1" ? "/" : ""
+        url.pathname = `/${preferredDocumentLocale()}${slash}`
+    }
     return `${url.pathname}${url.search}`
 }
 
@@ -117,7 +151,7 @@ function WorkspaceFrame({
                     const url = new URL(route, location.origin)
                     if (
                         url.origin !== location.origin ||
-                        !/^\/(en|zh|ja|zh-Hant)(\/about(\/(cn|ja))?)?$/.test(
+                        !/^\/(en|zh|ja|zh-Hant)(\/about(\/(cn|ja))?)?\/?$/.test(
                             url.pathname,
                         )
                     )
@@ -207,7 +241,7 @@ function IdentityWorkspace({
     android: boolean
     language: "zh" | "en"
 }) {
-    useNimiAppSession() // Recompute file availability when its captured Runtime scope ends.
+    useNimiAppSession()
     const chooser = useRef<HTMLInputElement>(null)
     const destination = useRef<FileTarget | undefined>(undefined)
     const choosingKind = useRef("")
@@ -244,7 +278,7 @@ function IdentityWorkspace({
             target.input.isConnected &&
             !target.signal.aborted,
     )
-    const useFiles = () => {
+    const applySelectedFiles = () => {
         identity.signal.throwIfAborted()
         const current = destination.current
         if (
@@ -288,7 +322,11 @@ function IdentityWorkspace({
                             ? "连接恢复后，重新打开原导入或附件按钮，再明确使用文件。"
                             : "After reconnecting, reopen the intended import or attachment action, then use these files."}
                     </p>
-                    <button type="button" disabled={!canUse} onClick={useFiles}>
+                    <button
+                        type="button"
+                        disabled={!canUse}
+                        onClick={applySelectedFiles}
+                    >
                         {language === "zh"
                             ? "使用所选文件"
                             : "Use selected files"}

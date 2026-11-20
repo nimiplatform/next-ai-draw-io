@@ -1,6 +1,6 @@
 app_id: io.github.nimiplatform.next-ai-draw-io
 display_name: Next AI Draw.io
-version: 0.4.23
+version: 0.4.24
 profile: standalone
 npm_package_name: next-ai-draw-io
 cargo_package_name: next-ai-draw-io-shell
@@ -14,7 +14,7 @@ storage_policy:
   kind: app-owned-os-storage
   os_storage_disclosure:
     - path_pattern: User-selected export destinations
-      purpose: Drawing and template exports saved through system file dialogs
+      purpose: Drawing and template exports delivered through Desktop system file dialogs or explicit browser downloads
       expected_size_band: Up to 25 MB per drawing export
 safety_profile:
   ai:

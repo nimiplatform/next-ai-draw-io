@@ -11,6 +11,7 @@ import {
     Trash2,
     Upload,
 } from "lucide-react"
+import { useParams } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
     AlertDialog,
@@ -24,62 +25,34 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { saveExport } from "@/lib/nimi/files"
+import { formatRelativeTime } from "@/lib/relative-time"
 import {
     deleteTemplate,
     duplicateTemplate,
     exportTemplates,
+    generateDefaultTitle,
     getAllTemplates,
     importTemplates,
-    incrementClickCount,
     incrementRunCount,
     searchTemplates,
     type Template,
     updateTemplate,
     validateImportData,
 } from "@/lib/template-storage"
-import { TemplateCreateDialog } from "./TemplateCreateDialog"
-import { TemplateEditDialog } from "./TemplateEditDialog"
+import { TemplateFormDialog } from "./TemplateFormDialog"
 
 interface TemplatePanelProps {
-    setInput: (input: string) => void
-    onSendTemplate?: (template: Template) => void
+    /** Puts the template's prompt in the message box */
+    onUseTemplate: (template: Template) => void
     currentInput?: string
 }
 
-function formatLastUsed(timestamp: number, neverUsedText: string): string {
-    if (!timestamp) return neverUsedText
-    const now = Date.now()
-    const diffMs = now - timestamp
-    const diffMins = Math.floor(diffMs / (1000 * 60))
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-    try {
-        const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
-        if (diffMins < 1) return rtf.format(0, "minute")
-        if (diffMins < 60) return rtf.format(-diffMins, "minute")
-        if (diffHours < 24) return rtf.format(-diffHours, "hour")
-        if (diffDays < 7) return rtf.format(-diffDays, "day")
-    } catch {
-        // Fallback if Intl.RelativeTimeFormat is not available
-        if (diffMins < 1) return "<1m ago"
-        if (diffMins < 60) return `${diffMins}m ago`
-        if (diffHours < 24) return `${diffHours}h ago`
-        if (diffDays < 7) return `${diffDays}d ago`
-    }
-
-    return new Date(timestamp).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-    })
-}
-
 export function TemplatePanel({
-    setInput,
-    onSendTemplate,
+    onUseTemplate,
     currentInput = "",
 }: TemplatePanelProps) {
     const dict = useDictionary()
+    const params = useParams<{ lang: string }>()
     const [templates, setTemplates] = useState<Template[]>([])
     const [loading, setLoading] = useState(true)
     const [createDialogOpen, setCreateDialogOpen] = useState(false)
@@ -89,14 +62,34 @@ export function TemplatePanel({
     const [templateToDelete, setTemplateToDelete] = useState<Template | null>(
         null,
     )
-    const [confirmSendDialogOpen, setConfirmSendDialogOpen] = useState(false)
-    const [templateToSend, setTemplateToSend] = useState<Template | null>(null)
+    const [confirmReplaceDialogOpen, setConfirmReplaceDialogOpen] =
+        useState(false)
+    const [templateToUse, setTemplateToUse] = useState<Template | null>(null)
     const [searchQuery, setSearchQuery] = useState("")
     const fileInputRef = useRef<HTMLInputElement>(null)
     const [importMessage, setImportMessage] = useState<{
         type: "success" | "error"
         text: string
     } | null>(null)
+    const messageTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+    // Shows the result of an export or import; a success goes away by
+    // itself. One timer hides the message on screen: a new message cancels
+    // the timer of the message before it
+    const showMessage = (
+        type: "success" | "error",
+        text: string,
+        hideAfterMs?: number,
+    ) => {
+        clearTimeout(messageTimerRef.current)
+        setImportMessage({ type, text })
+        if (hideAfterMs) {
+            messageTimerRef.current = setTimeout(
+                () => setImportMessage(null),
+                hideAfterMs,
+            )
+        }
+    }
 
     const loadTemplates = useCallback(async () => {
         const result = await getAllTemplates()
@@ -129,7 +122,7 @@ export function TemplatePanel({
     const handleDuplicate = async (template: Template) => {
         const duplicated = await duplicateTemplate(
             template.id,
-            dict.templates.copySuffix || "(copy)",
+            dict.templates.copySuffix,
         )
         if (duplicated) {
             loadTemplates()
@@ -160,86 +153,61 @@ export function TemplatePanel({
         }
     }
 
-    // Handle template card click - send directly or show confirmation
-    const handleTemplateClick = async (template: Template) => {
-        // If there's unsent content in the input, show confirmation dialog
+    // A click puts the prompt in the message box, where the user can change
+    // it and send it; text already typed there is replaced only on confirm
+    const handleTemplateClick = (template: Template) => {
         if (currentInput.trim()) {
-            setTemplateToSend(template)
-            setConfirmSendDialogOpen(true)
+            setTemplateToUse(template)
+            setConfirmReplaceDialogOpen(true)
             return
         }
-
-        // No unsent content, send directly
-        await sendTemplate(template)
+        applyTemplate(template)
     }
 
-    // Actually send the template
-    const sendTemplate = async (template: Template) => {
-        // Increment click count only when actually sending
-        await incrementClickCount(template.id)
-        if (onSendTemplate) {
-            // Increment run count and update lastUsedAt
-            await incrementRunCount(template.id)
-            // Reload to show updated stats
-            loadTemplates()
-            // Call the send callback
-            onSendTemplate(template)
-        } else {
-            // Fallback: just fill the input if no send callback provided
-            setInput(template.prompt)
-        }
-        setConfirmSendDialogOpen(false)
-        setTemplateToSend(null)
+    const applyTemplate = (template: Template) => {
+        setConfirmReplaceDialogOpen(false)
+        setTemplateToUse(null)
+        onUseTemplate(template)
+        void incrementRunCount(template.id)
     }
 
-    // Handle confirmation dialog - user confirmed to send template
-    const handleConfirmSend = async () => {
-        if (!templateToSend) return
-        await sendTemplate(templateToSend)
+    const handleConfirmReplace = () => {
+        if (templateToUse) applyTemplate(templateToUse)
     }
 
-    // Handle cancel - close dialog without sending
-    const handleCancelSend = () => {
-        setConfirmSendDialogOpen(false)
-        setTemplateToSend(null)
+    const handleCancelReplace = () => {
+        setConfirmReplaceDialogOpen(false)
+        setTemplateToUse(null)
     }
 
     // Export templates to JSON file
     const handleExport = async () => {
         if (templates.length === 0) {
-            setImportMessage({
-                type: "error",
-                text: dict.templates.exportEmpty || "No templates to export",
-            })
+            showMessage("error", dict.templates.exportEmpty)
             return
         }
 
+        const exportData = exportTemplates(templates)
+        const json = JSON.stringify(exportData, null, 2)
+        const filename = `templates-${new Date().toLocaleDateString("sv-SE")}.json`
         try {
-            const exportData = exportTemplates(templates)
-            const json = JSON.stringify(exportData, null, 2)
-            const saved = await saveExport(
-                `templates-${new Date().toISOString().split("T")[0]}.json`,
-                json,
+            const outcome = await saveExport(filename, json)
+            if (outcome === "cancelled") return
+            showMessage(
+                "success",
+                outcome === "download-started"
+                    ? dict.save.downloadStarted
+                    : dict.templates.exportSuccess.replace(
+                          "{count}",
+                          String(templates.length),
+                      ),
+                3000,
             )
-            if (saved === "cancelled") return
-
-            setImportMessage({
-                type: "success",
-                text:
-                    saved === "download-started"
-                        ? dict.save.downloadStarted
-                        : dict.templates.exportSuccess.replace(
-                              "{count}",
-                              String(templates.length),
-                          ),
-            })
-            setTimeout(() => setImportMessage(null), 3000)
         } catch (error) {
-            console.error("Failed to export templates:", error)
-            setImportMessage({
-                type: "error",
-                text: `Export failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-            })
+            showMessage(
+                "error",
+                error instanceof Error ? error.message : String(error),
+            )
         }
     }
 
@@ -247,28 +215,25 @@ export function TemplatePanel({
     const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0]
         if (!file) {
-            setImportMessage({
-                type: "error",
-                text:
-                    dict.templates.importNoFile || "Please select a JSON file",
-            })
+            showMessage("error", dict.templates.importNoFile)
             return
         }
 
         try {
-            const text = await file.text()
-            const data = JSON.parse(text)
+            // A file that is not JSON fails the check below, like any
+            // other file this app did not export
+            const data = await file
+                .text()
+                .then(JSON.parse)
+                .catch(() => null)
 
             // Validate import data
             const validation = validateImportData(data)
             if (!validation.valid) {
-                setImportMessage({
-                    type: "error",
-                    text: dict.templates.importFailed.replace(
-                        "{error}",
-                        validation.error || "Invalid data",
-                    ),
-                })
+                // The reason is English, for developers: it goes to the
+                // console, the user reads a sentence in their language
+                console.error("Failed to import templates:", validation.error)
+                showMessage("error", dict.templates.importInvalid)
                 return
             }
 
@@ -278,22 +243,22 @@ export function TemplatePanel({
             // Reload template list
             await loadTemplates()
 
-            setImportMessage({
-                type: "success",
-                text: dict.templates.importSuccess
+            showMessage(
+                "success",
+                dict.templates.importSuccess
                     .replace("{imported}", String(result.imported))
                     .replace("{skipped}", String(result.skipped)),
-            })
-            setTimeout(() => setImportMessage(null), 5000)
+                5000,
+            )
         } catch (error) {
             console.error("Failed to import templates:", error)
-            setImportMessage({
-                type: "error",
-                text: dict.templates.importFailed.replace(
+            showMessage(
+                "error",
+                dict.templates.importFailed.replace(
                     "{error}",
                     error instanceof Error ? error.message : "Unknown error",
                 ),
-            })
+            )
         } finally {
             // Reset file input
             if (fileInputRef.current) {
@@ -302,18 +267,32 @@ export function TemplatePanel({
         }
     }
 
+    // Shared by the empty state and the list, so import works in both
+    const importInput = (
+        <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImport}
+            className="hidden"
+        />
+    )
+    const importMessageBox = importMessage && (
+        <div
+            className={`text-xs px-3 py-2 rounded-lg ${
+                importMessage.type === "success"
+                    ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                    : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
+            }`}
+        >
+            {importMessage.text}
+        </div>
+    )
+
     // Empty state: no templates at all
     if (!loading && templates.length === 0) {
         return (
             <div className="py-6 px-2 animate-fade-in">
-                <div className="text-center mb-6">
-                    <h2 className="text-lg font-semibold text-foreground mb-2">
-                        {dict.templates.title}
-                    </h2>
-                    <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-                        {dict.templates.subtitle}
-                    </p>
-                </div>
                 <div className="flex flex-col items-center justify-center py-8 px-4">
                     <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
                         <FileText className="w-8 h-8 text-primary/60" />
@@ -332,8 +311,20 @@ export function TemplatePanel({
                         <Plus className="w-4 h-4" />
                         {dict.templates.createFirst}
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    >
+                        <Upload className="w-3.5 h-3.5" />
+                        {dict.templates.importTemplates}
+                    </button>
+                    {importInput}
+                    {importMessageBox && (
+                        <div className="mt-3">{importMessageBox}</div>
+                    )}
 
-                    <TemplateCreateDialog
+                    <TemplateFormDialog
                         open={createDialogOpen}
                         onOpenChange={setCreateDialogOpen}
                         onSuccess={handleCreateSuccess}
@@ -359,8 +350,10 @@ export function TemplatePanel({
                     />
                 </div>
 
-                {/* Action buttons */}
-                <div className="flex items-center gap-2">
+                {/* Action buttons. Export and Import have one word here and
+                    their full name as the tooltip: with the full names the
+                    English row does not fit and each button wraps */}
+                <div className="flex items-center gap-2 whitespace-nowrap">
                     <button
                         type="button"
                         onClick={() => setCreateDialogOpen(true)}
@@ -378,7 +371,7 @@ export function TemplatePanel({
                         title={dict.templates.exportTemplates}
                     >
                         <Download className="w-3.5 h-3.5" />
-                        {dict.templates.exportTemplates}
+                        {dict.templates.exportButton}
                     </button>
                     <button
                         type="button"
@@ -387,30 +380,13 @@ export function TemplatePanel({
                         title={dict.templates.importTemplates}
                     >
                         <Upload className="w-3.5 h-3.5" />
-                        {dict.templates.importTemplates}
+                        {dict.templates.importButton}
                     </button>
-                    <input
-                        ref={fileInputRef}
-                        data-nimi-file-kind="templates"
-                        type="file"
-                        accept="application/json,.json"
-                        onChange={handleImport}
-                        className="hidden"
-                    />
+                    {importInput}
                 </div>
 
                 {/* Import message */}
-                {importMessage && (
-                    <div
-                        className={`text-xs px-3 py-2 rounded-lg ${
-                            importMessage.type === "success"
-                                ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
-                        }`}
-                    >
-                        {importMessage.text}
-                    </div>
-                )}
+                {importMessageBox}
 
                 <div className="space-y-2">
                     {loading
@@ -448,6 +424,8 @@ export function TemplatePanel({
                                         handleTemplateClick(template)
                                     }
                                     onKeyDown={(e) => {
+                                        // Ignore keys bubbling up from the action buttons
+                                        if (e.target !== e.currentTarget) return
                                         if (
                                             e.key === "Enter" ||
                                             e.key === " "
@@ -468,20 +446,36 @@ export function TemplatePanel({
                                                 <Bookmark className="w-3 h-3 text-primary fill-primary shrink-0" />
                                             )}
                                         </div>
-                                        {template.description && (
+                                        {/* Without a description, the start of
+                                            the prompt says what a title the
+                                            user typed stands for. A default
+                                            title already is that start */}
+                                        {(template.description ||
+                                            template.title !==
+                                                generateDefaultTitle(
+                                                    template.prompt,
+                                                )) && (
                                             <div className="text-xs text-muted-foreground truncate">
-                                                {template.description}
+                                                {template.description ||
+                                                    template.prompt}
                                             </div>
                                         )}
                                     </div>
-                                    {/* Actions and stats */}
-                                    <div className="relative shrink-0">
-                                        <div className="text-[11px] text-muted-foreground whitespace-nowrap group-hover:invisible">
+                                    {/* Actions and stats: the actions take the
+                                        place of the stats on hover and with
+                                        the keyboard's focus in the row, and
+                                        the title ends before whichever of
+                                        the two shows. A touch screen has no
+                                        hover: there the actions always show.
+                                        The negative margin keeps the row's
+                                        height with the taller actions */}
+                                    <div className="shrink-0">
+                                        <div className="text-[11px] text-muted-foreground whitespace-nowrap group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden">
                                             {template.runCount > 0
-                                                ? `${dict.templates.usedCount.replace("{count}", String(template.runCount))} · ${formatLastUsed(template.lastUsedAt, dict.templates.neverUsed)}`
+                                                ? `${dict.templates.usedCount.replace("{count}", String(template.runCount))} · ${template.lastUsedAt ? formatRelativeTime(template.lastUsedAt, params.lang, dict.sessionHistory.justNow) : dict.templates.neverUsed}`
                                                 : dict.templates.neverUsed}
                                         </div>
-                                        <div className="absolute inset-0 flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                                        <div className="-my-1 hidden items-center gap-0.5 group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
                                             <button
                                                 type="button"
                                                 onClick={(e) => {
@@ -495,10 +489,8 @@ export function TemplatePanel({
                                                 }`}
                                                 title={
                                                     template.pinned
-                                                        ? dict.templates
-                                                              .unpin || "Unpin"
-                                                        : dict.templates.pin ||
-                                                          "Pin"
+                                                        ? dict.templates.unpin
+                                                        : dict.templates.pin
                                                 }
                                             >
                                                 <Bookmark
@@ -523,10 +515,7 @@ export function TemplatePanel({
                                                     handleDuplicate(template)
                                                 }}
                                                 className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-                                                title={
-                                                    dict.templates.duplicate ||
-                                                    "Duplicate"
-                                                }
+                                                title={dict.templates.duplicate}
                                             >
                                                 <Copy className="w-4 h-4" />
                                             </button>
@@ -548,13 +537,13 @@ export function TemplatePanel({
                 </div>
             </div>
 
-            <TemplateCreateDialog
+            <TemplateFormDialog
                 open={createDialogOpen}
                 onOpenChange={setCreateDialogOpen}
                 onSuccess={handleCreateSuccess}
             />
 
-            <TemplateEditDialog
+            <TemplateFormDialog
                 open={editDialogOpen}
                 onOpenChange={setEditDialogOpen}
                 template={templateToEdit}
@@ -569,12 +558,10 @@ export function TemplatePanel({
                 <AlertDialogContent className="max-w-sm">
                     <AlertDialogHeader>
                         <AlertDialogTitle>
-                            {dict.templates.deleteTitle ||
-                                "Delete this template?"}
+                            {dict.templates.deleteTitle}
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                            {dict.templates.deleteDescription ||
-                                "This will permanently delete this template. This action cannot be undone."}
+                            {dict.templates.deleteDescription}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -591,29 +578,26 @@ export function TemplatePanel({
                 </AlertDialogContent>
             </AlertDialog>
 
-            {/* Confirm Send Dialog - when there's unsent input */}
+            {/* Confirm Replace Dialog - when there's unsent input */}
             <AlertDialog
-                open={confirmSendDialogOpen}
-                onOpenChange={setConfirmSendDialogOpen}
+                open={confirmReplaceDialogOpen}
+                onOpenChange={setConfirmReplaceDialogOpen}
             >
                 <AlertDialogContent className="max-w-sm">
                     <AlertDialogHeader>
                         <AlertDialogTitle>
-                            {dict.templates.confirmSendTitle ||
-                                "Replace current input?"}
+                            {dict.templates.confirmReplaceTitle}
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                            {dict.templates.confirmSendDescription ||
-                                "You have unsent content in the input. Sending this template will replace it."}
+                            {dict.templates.confirmReplaceDescription}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                        <AlertDialogCancel onClick={handleCancelSend}>
+                        <AlertDialogCancel onClick={handleCancelReplace}>
                             {dict.common.cancel}
                         </AlertDialogCancel>
-                        <AlertDialogAction onClick={handleConfirmSend}>
-                            {dict.templates.confirmSendButton ||
-                                "Send Template"}
+                        <AlertDialogAction onClick={handleConfirmReplace}>
+                            {dict.templates.confirmReplaceButton}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

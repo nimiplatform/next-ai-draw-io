@@ -4,6 +4,7 @@ import { useDiagramToolHandlers } from "../../hooks/use-diagram-tool-handlers"
 
 vi.mock("../../lib/nimi/client", () => ({
     currentNimiSessionSignal: () => new AbortController().signal,
+    isNimiRuntimeConnected: () => true,
 }))
 
 it("does not apply an edit or report success after the user cancels while the canvas export is pending", async () => {

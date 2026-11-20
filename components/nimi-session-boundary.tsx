@@ -49,7 +49,10 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
     const [error, setError] = useState("")
     const [documentMode, setDocumentMode] = useState(false)
     const [android, setAndroid] = useState(false)
+    const isPublicSitePage = /\/(about|docs|gallery|mcp)(?:\/|$)/.test(pathname)
+
     useEffect(() => {
+        if (isPublicSitePage) return
         if (
             window.parent !== window &&
             window.parent.location.origin === location.origin &&
@@ -84,17 +87,24 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
             unbind()
             created?.dispose()
         }
-    }, [])
+    }, [isPublicSitePage])
 
+    if (isPublicSitePage) return children
     if (documentMode) return <DrawingDocument>{children}</DrawingDocument>
-    if (pathname.includes("/about")) return children
     if (!session)
         return (
             <main className="flex min-h-screen items-center justify-center bg-background p-8">
                 <p role="status">{error || dict.nimi.connectTitle}</p>
             </main>
         )
-    const language = pathname.split("/")[1]?.startsWith("zh") ? "zh" : "en"
+    const firstSegment = pathname.split("/").filter(Boolean)[0]
+    const language =
+        firstSegment?.startsWith("zh") ||
+        (typeof navigator !== "undefined" &&
+            !firstSegment &&
+            navigator.language.toLowerCase().startsWith("zh"))
+            ? "zh"
+            : "en"
     const remote = session.account.kind === "app-session"
     return (
         <NimiAppSessionProvider session={session}>

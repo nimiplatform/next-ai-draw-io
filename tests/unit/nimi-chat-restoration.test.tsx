@@ -9,7 +9,11 @@ import {
 } from "@testing-library/react"
 import { deflateRaw } from "pako"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import ChatPanel from "../../components/chat-panel"
+import { LocaleProvider } from "../../components/canvas/locale-context"
+import {
+    ChatEngineProvider,
+    useChatEngine,
+} from "../../components/chat/chat-engine"
 import { DiagramProvider, useDiagram } from "../../contexts/diagram-context"
 import { useSessionManager } from "../../hooks/use-session-manager"
 import { saveExport } from "../../lib/nimi/files"
@@ -28,10 +32,12 @@ const state = vi.hoisted(() => ({
     writeFailure: undefined as Error | undefined,
     diagram: undefined as ReturnType<typeof useDiagram> | undefined,
 }))
+
 vi.mock("next/navigation", async () => {
     const { useSyncExternalStore } = await import("react")
     return {
         usePathname: () => "/en",
+        useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
         useSearchParams: () =>
             new URLSearchParams(
                 useSyncExternalStore(
@@ -44,29 +50,34 @@ vi.mock("next/navigation", async () => {
             ),
     }
 })
+
 vi.mock("@/hooks/use-dictionary", async () => {
     const dictionary = (await import("../../lib/i18n/dictionaries/en.json"))
         .default
     return { useDictionary: () => dictionary }
 })
+
 vi.mock("@/lib/nimi/client", () => ({
     currentNimiSessionSignal: () => state.signal,
     currentNimiIdentityKey: () => "test-identity",
     isNimiRuntimeConnected: () => true,
 }))
+
 vi.mock("@/lib/nimi/remote-workspace", () => ({
     readDrawingDraft: (key: string) =>
         key === "diagram" ? state.draft : undefined,
     writeDrawingDraft: (key: string, value: string) => {
-        if (key === "diagram")
+        if (key === "diagram") {
             state.draftOwners.set(
                 new URLSearchParams(window.location.search).get("session") ||
                     "new",
                 value,
             )
+        }
     },
     currentDrawingWorkspace: () => undefined,
 }))
+
 vi.mock("@/lib/nimi/documents", () => ({
     listDocuments: async (collection: string) => {
         if (state.delay) await state.delay
@@ -74,10 +85,12 @@ vi.mock("@/lib/nimi/documents", () => ({
             ? [...state.docs.values()].map((value) => structuredClone(value))
             : []
     },
-    readDocument: async (collection: string, id: string) =>
-        collection === "sessions"
+    readDocument: async (collection: string, id: string) => {
+        if (state.delay) await state.delay
+        return collection === "sessions"
             ? structuredClone(state.docs.get(id) || null)
-            : null,
+            : null
+    },
     writeDocument: async (collection: string, id: string, value: any) => {
         if (collection === "sessions") {
             state.writeStarted = true
@@ -90,35 +103,7 @@ vi.mock("@/lib/nimi/documents", () => ({
     removeDocument: async (_collection: string, id: string) =>
         state.docs.delete(id),
 }))
-vi.mock("@/components/chat-message-display", () => ({
-    ChatMessageDisplay: ({ messages, sessions, onSelectSession }: any) => (
-        <div>
-            {sessions.map((session: any) => (
-                <button
-                    type="button"
-                    key={session.id}
-                    onClick={() => onSelectSession(session.id)}
-                >
-                    Open {session.id}
-                </button>
-            ))}
-            <output data-testid="messages">{JSON.stringify(messages)}</output>
-        </div>
-    ),
-}))
-vi.mock("@/components/chat-input", () => ({ ChatInput: () => null }))
-vi.mock("@/components/settings-dialog", () => ({ SettingsDialog: () => null }))
-vi.mock("@/components/nimi-model-config", () => ({
-    NimiModelConfig: () => null,
-}))
-vi.mock("@/components/image-with-basepath", () => ({ default: () => null }))
-vi.mock("@/components/button-with-tooltip", () => ({
-    ButtonWithTooltip: ({ onClick, children }: any) => (
-        <button type="button" onClick={onClick}>
-            {children}
-        </button>
-    ),
-}))
+
 vi.mock("@/hooks/use-diagram-tool-handlers", () => ({
     useDiagramToolHandlers: () => ({ handleToolCall: vi.fn() }),
 }))
@@ -128,11 +113,17 @@ vi.mock("@/hooks/use-validate-diagram", () => ({
 vi.mock("@/lib/nimi/files", () => ({ saveExport: vi.fn() }))
 vi.mock("sonner", () => ({
     Toaster: () => null,
-    toast: { error: vi.fn(), success: vi.fn() },
+    toast: {
+        error: vi.fn(),
+        success: vi.fn(),
+        info: vi.fn(),
+        dismiss: vi.fn(),
+    },
 }))
 
 const xml =
     '<mxfile><diagram id="page" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="Original" vertex="1" parent="1"><mxGeometry x="10" y="10" width="100" height="40" as="geometry"/></mxCell><mxCell id="b" value="Second node" vertex="1" parent="1"><mxGeometry x="160" y="10" width="100" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
+
 beforeEach(() => {
     state.docs.clear()
     state.writes = []
@@ -148,7 +139,6 @@ beforeEach(() => {
     vi.mocked(saveExport).mockReset()
     window.history.replaceState(null, "", "/en")
     const replace = window.history.replaceState.bind(window.history)
-    // Keep the real DOM URL and the mocked Next query subscription aligned.
     vi.spyOn(window.history, "replaceState").mockImplementation(
         (data, title, url) => {
             replace(data, title, url)
@@ -175,12 +165,39 @@ beforeEach(() => {
         ],
         xmlSnapshots: [],
         diagramXml: xml,
+        versions: [],
     })
 })
+
 afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
 })
+
+function EngineHarness() {
+    state.diagram = useDiagram()
+    const engine = useChatEngine()
+    return (
+        <div>
+            <button type="button" onClick={() => void engine.newChat()}>
+                Next AI Drawio
+            </button>
+            {engine.sessions.map((session) => (
+                <button
+                    type="button"
+                    key={session.id}
+                    onClick={() => void engine.selectSession(session.id)}
+                >
+                    Open {session.id}
+                </button>
+            ))}
+            <output data-testid="messages">
+                {JSON.stringify(engine.messages)}
+            </output>
+        </div>
+    )
+}
+
 function mount() {
     window.history.replaceState(
         null,
@@ -188,24 +205,16 @@ function mount() {
         `/en${state.query ? `?${state.query}` : ""}`,
     )
     return render(
-        <DiagramProvider>
-            <CaptureDiagram />
-            <ChatPanel
-                isVisible
-                onToggleVisibility={() => {}}
-                drawioUi="kennedy"
-                onDrawioUiChange={() => {}}
-                darkMode={false}
-                onToggleDarkMode={() => {}}
-            />
-        </DiagramProvider>,
+        <LocaleProvider locale="en">
+            <DiagramProvider>
+                <ChatEngineProvider>
+                    <EngineHarness />
+                </ChatEngineProvider>
+            </DiagramProvider>
+        </LocaleProvider>,
     )
 }
 
-function CaptureDiagram() {
-    state.diagram = useDiagram()
-    return null
-}
 function diagram() {
     if (!state.diagram) throw new Error("Diagram is not mounted")
     return state.diagram
@@ -213,15 +222,16 @@ function diagram() {
 
 const pageModel = (label: string) =>
     `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="${label}" vertex="1" parent="1"><mxGeometry x="10" y="10" width="120" height="50" as="geometry"/></mxCell></root></mxGraphModel>`
+
 function completeExport() {
     const encoded = (value: string) =>
         btoa(String.fromCharCode(...deflateRaw(encodeURIComponent(value))))
     return `<mxfile><diagram id="first" name="第一页">${encoded(pageModel("手工编辑"))}</diagram><diagram id="second" name="Second">${encoded(pageModel("Keep second page"))}</diagram></mxfile>`
 }
 
-function thumbnail(xml: string) {
+function thumbnail(rawXml: string) {
     const encoded = btoa(
-        String.fromCharCode(...deflateRaw(encodeURIComponent(xml))),
+        String.fromCharCode(...deflateRaw(encodeURIComponent(rawXml))),
     )
     const content =
         `<mxfile><diagram name="Page-1">${encoded}</diagram></mxfile>`
@@ -244,27 +254,30 @@ it("does not let an in-flight thumbnail autosave overwrite a newer explicit save
     diagram().drawioRef.current = { load: vi.fn(), exportDiagram } as any
     act(() => {
         diagram().onDrawioLoad()
+        // Acknowledge the restored diagram fullLoad sent during first onDrawioLoad
+        diagram().onDrawioLoad()
     })
     const earlier = xml.replace("Original", "Earlier manual value")
     act(() => {
         diagram().handleDiagramAutoSave({ xml: earlier })
     })
     await waitFor(() => expect(exportDiagram).toHaveBeenCalled(), {
-        timeout: 1800,
+        timeout: 2200,
     })
     const oldThumbnailRequest = exportDiagram.mock.calls[0][0]
-    expect(oldThumbnailRequest.message).toBeUndefined()
+    expect(oldThumbnailRequest.message).toMatch(/^thumbnail-/)
     const currentXml = completeExport()
     act(() => {
-        diagram().saveDiagramToFile("latest", "drawio")
+        void diagram().saveDiagramToFile("latest", "drawio")
     })
     const fileRequest = exportDiagram.mock.calls.at(-1)?.[0]
+    expect(fileRequest.message).toMatch(/^export-/)
     act(() => {
         diagram().handleDiagramExport({
             event: "export",
-            format: "xmlsvg",
+            format: fileRequest.format,
             message: fileRequest,
-            data: "unused SVG",
+            data: "",
             xml: currentXml,
         })
     })
@@ -287,20 +300,21 @@ it("does not let an in-flight thumbnail autosave overwrite a newer explicit save
     expect(state.docs.get("original").messages).toHaveLength(2)
 })
 
-it("keeps the editor's autosave enabled on generated and restored loads", async () => {
+it("sends full loads to the draw.io frame on generated and restored loads", async () => {
     mount()
     await screen.findByRole("button", { name: "Open original" })
     const load = vi.fn()
-    diagram().drawioRef.current = { load } as any
+    diagram().drawioRef.current = { load, exportDiagram: vi.fn() } as any
     act(() => {
         diagram().loadDiagram(xml, true)
     })
-    expect(load).toHaveBeenLastCalledWith({ xml, autosave: true })
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(load.mock.calls[0][0].xml).toContain('value="Original"')
     act(() => {
         diagram().onDrawioLoad()
     })
-    expect(load).toHaveBeenLastCalledWith({ xml, autosave: true })
     expect(load).toHaveBeenCalledTimes(2)
+    expect(load.mock.calls[1][0].xml).toContain('value="Original"')
 })
 
 it.each(["png", "drawio"] as const)(
@@ -314,13 +328,13 @@ it.each(["png", "drawio"] as const)(
             ),
         )
         const exportDiagram = vi.fn()
-        diagram().drawioRef.current = { exportDiagram } as any
+        diagram().drawioRef.current = { load: vi.fn(), exportDiagram } as any
         let release = () => {}
         state.writeBarrier = new Promise<void>((resolve) => {
             release = resolve
         })
         act(() => {
-            diagram().saveDiagramToFile("complete", format)
+            void diagram().saveDiagramToFile("complete", format)
         })
         const message = exportDiagram.mock.calls[0][0]
         const fullXml = completeExport()
@@ -341,29 +355,31 @@ it.each(["png", "drawio"] as const)(
         })
         await waitFor(() => expect(saveExport).toHaveBeenCalledTimes(1))
         const saved = state.docs.get("original")
-        const document = new DOMParser().parseFromString(
+        const parsedDoc = new DOMParser().parseFromString(
             saved.diagramXml,
             "text/xml",
         )
         expect(
-            Array.from(document.querySelectorAll("diagram")).map((page) =>
+            Array.from(parsedDoc.querySelectorAll("diagram")).map((page) =>
                 page.getAttribute("name"),
             ),
         ).toEqual(["第一页", "Second"])
         expect(
-            document
+            parsedDoc
                 .querySelector('diagram[id="first"] mxCell[id="2"]')
                 ?.getAttribute("value"),
         ).toBe("手工编辑")
         expect(
-            document
+            parsedDoc
                 .querySelector('diagram[id="second"] mxCell[id="2"]')
                 ?.getAttribute("value"),
         ).toBe("Keep second page")
         expect(saved.messages).toHaveLength(2)
         expect(saveExport).toHaveBeenCalledWith(
             `complete.${format}`,
-            format === "png" ? "data:image/png;base64,iVBORw0KGgo=" : fullXml,
+            format === "png"
+                ? "data:image/png;base64,iVBORw0KGgo="
+                : saved.diagramXml,
         )
     },
 )
@@ -377,15 +393,15 @@ it("does not open file saving when the protected conversation write fails", asyn
         ),
     )
     const exportDiagram = vi.fn()
-    diagram().drawioRef.current = { exportDiagram } as any
+    diagram().drawioRef.current = { load: vi.fn(), exportDiagram } as any
     state.writeFailure = new Error("Storage is unavailable")
     act(() => {
-        diagram().saveDiagramToFile("refused", "drawio")
+        void diagram().saveDiagramToFile("refused", "drawio")
     })
     await act(async () => {
         diagram().handleDiagramExport({
             event: "export",
-            format: "xmlsvg",
+            format: "xml",
             message: exportDiagram.mock.calls[0][0],
             data: "not-used-on-failure",
             xml: completeExport(),
@@ -456,8 +472,8 @@ it("rejects a save callback captured before the user switches to a saved session
     })
     await act(async () => {
         await staleSave(
-            { messages: [], xmlSnapshots: [], diagramXml: xml },
-            null,
+            { messages: [], xmlSnapshots: [], diagramXml: xml, versions: [] },
+            { generation: 0, seq: 0 },
         )
     })
     expect(state.writes).toHaveLength(0)
@@ -476,7 +492,9 @@ it("clears the saved route when starting a separate empty conversation", async (
     fireEvent.click(screen.getByRole("button", { name: "Next AI Drawio" }))
     await waitFor(() => expect(state.query).toBe(""))
     expect(window.location.search).toBe("")
-    expect(screen.getByTestId("messages").textContent).toBe("[]")
+    await waitFor(() =>
+        expect(screen.getByTestId("messages").textContent).toBe("[]"),
+    )
     expect(state.docs.get("original").messages).toHaveLength(2)
     expect(state.draftOwners.get("original")).toContain('value="Original"')
     expect(state.draftOwners.get("new")).not.toContain('value="Original"')

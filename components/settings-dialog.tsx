@@ -1,20 +1,27 @@
-"use client"
-
-import { invokeShell } from "@nimiplatform/kit/shell/renderer/bridge"
-
-import { ChevronRight, Github, Info, Moon, Sun, Tag } from "lucide-react"
+import {
+    Info,
+    Monitor,
+    Moon,
+    PenTool,
+    Settings2,
+    Sparkles,
+    Sun,
+    Terminal,
+} from "lucide-react"
+import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Suspense, useCallback, useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
+import type React from "react"
+import { useChatEngine } from "@/components/chat/chat-engine"
+import { GitHubIcon } from "@/components/icons/github"
+import { NimiModelConfigPanel } from "@/components/nimi-model-config"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import {
     Dialog,
     DialogContent,
     DialogDescription,
-    DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
     Select,
     SelectContent,
@@ -24,35 +31,19 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { BrandMark } from "@/components/workspace/brand-mark"
 import { useDictionary } from "@/hooks/use-dictionary"
-import type { DrawioTheme } from "@/lib/drawio-themes"
 import { i18n, type Locale } from "@/lib/i18n/config"
+import { formatMessage } from "@/lib/i18n/utils"
 import { STORAGE_KEYS } from "@/lib/storage"
-
-// Reusable setting item component for consistent layout
-function SettingItem({
-    label,
-    description,
-    children,
-}: {
-    label: string
-    description?: string
-    children: React.ReactNode
-}) {
-    return (
-        <div className="flex items-center justify-between py-4 first:pt-0 last:pb-0">
-            <div className="space-y-0.5 pr-4">
-                <Label className="text-sm font-medium">{label}</Label>
-                {description && (
-                    <p className="text-xs text-muted-foreground max-w-[260px]">
-                        {description}
-                    </p>
-                )}
-            </div>
-            <div className="shrink-0">{children}</div>
-        </div>
-    )
-}
+import { noteAction } from "@/lib/user-actions"
+import { cn } from "@/lib/utils"
+import {
+    type SendShortcut,
+    type ThemePreference,
+    useSettingsStore,
+} from "@/stores/settings-store"
+import { type SettingsTab, useUiStore } from "@/stores/ui-store"
 
 const LANGUAGE_LABELS: Record<Locale, string> = {
     en: "English",
@@ -61,468 +52,470 @@ const LANGUAGE_LABELS: Record<Locale, string> = {
     "zh-Hant": "繁體中文",
 }
 
-interface SettingsDialogProps {
-    preferencesReady?: boolean
-    open: boolean
-    onOpenChange: (open: boolean) => void
-    drawioUi: DrawioTheme
-    onDrawioUiChange: (theme: DrawioTheme) => void
-    darkMode: boolean
-    onToggleDarkMode: () => void
-    minimalStyle?: boolean
-    onMinimalStyleChange?: (value: boolean) => void
-    vlmValidationEnabled?: boolean
-    onVlmValidationChange?: (value: boolean) => void
-    onOpenModelConfig?: () => void
-    customSystemMessage?: string
-    onCustomSystemMessageChange?: (value: string) => void
-    maxOutputTokens?: string
-    onMaxOutputTokensChange?: (value: string) => void
+function Row({
+    label,
+    description,
+    note,
+    htmlFor,
+    children,
+    stacked = false,
+}: {
+    label: string
+    description?: string
+    note?: string
+    htmlFor?: string
+    children: React.ReactNode
+    stacked?: boolean
+}) {
+    return (
+        <div
+            className={cn(
+                "py-4 first:pt-1",
+                stacked
+                    ? "space-y-3"
+                    : "flex items-center justify-between gap-6",
+            )}
+        >
+            <div className="min-w-0 space-y-0.5">
+                <label
+                    htmlFor={htmlFor}
+                    className="block text-[13px] font-medium text-foreground"
+                >
+                    {label}
+                </label>
+                {description && (
+                    <p className="max-w-[34em] text-xs text-muted-foreground">
+                        {description}
+                    </p>
+                )}
+                {note && (
+                    <p className="max-w-[34em] text-xs text-amber-700 dark:text-amber-400">
+                        {note}
+                    </p>
+                )}
+            </div>
+            <div className={cn(!stacked && "shrink-0")}>{children}</div>
+        </div>
+    )
 }
 
-function SettingsContent({
-    preferencesReady = true,
-    open,
-    onOpenChange,
-    drawioUi,
-    onDrawioUiChange,
-    darkMode,
-    onToggleDarkMode,
-    minimalStyle = false,
-    onMinimalStyleChange = () => {},
-    vlmValidationEnabled = false,
-    onVlmValidationChange = () => {},
-    onOpenModelConfig,
-    customSystemMessage = "",
-    onCustomSystemMessageChange = () => {},
-    maxOutputTokens = "",
-    onMaxOutputTokensChange = () => {},
-}: SettingsDialogProps) {
-    const dict = useDictionary()
-    const router = useRouter()
-    const pathname = usePathname() || "/"
-    const search = useSearchParams()
-    const [currentLang, setCurrentLang] = useState("en")
-    const [sendShortcut, setSendShortcut] = useState("ctrl-enter")
-
-    // Panel visibility state
-    const [showRecentChats, setShowRecentChats] = useState(true)
-    const [showMyTemplates, setShowMyTemplates] = useState(true)
-    const [showQuickExamples, setShowQuickExamples] = useState(true)
-
-    const handlePanelToggle = useCallback(
-        (key: string, value: boolean, setter: (v: boolean) => void) => {
-            setter(value)
-            localStorage.setItem(key, String(value))
-            window.dispatchEvent(new CustomEvent("panelVisibilityChange"))
-        },
-        [],
+function Segmented<T extends string>({
+    value,
+    options,
+    onChange,
+    label,
+}: {
+    value: T
+    options: { value: T; label: string; icon?: React.ReactNode }[]
+    onChange: (value: T) => void
+    label: string
+}) {
+    return (
+        <div
+            role="radiogroup"
+            aria-label={label}
+            className="inline-flex rounded-lg bg-muted p-0.5"
+        >
+            {options.map((option) => (
+                // biome-ignore lint/a11y/useSemanticElements: styled segmented control
+                <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === option.value}
+                    onClick={() => onChange(option.value)}
+                    className={cn(
+                        "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground transition-colors [&_svg]:size-3.5",
+                        value === option.value &&
+                            "bg-card font-medium text-foreground shadow-float",
+                    )}
+                >
+                    {option.icon}
+                    {option.label}
+                </button>
+            ))}
+        </div>
     )
+}
 
-    // Detect current language from pathname
-    useEffect(() => {
-        const seg = pathname.split("/").filter(Boolean)
-        const first = seg[0]
-        if (first && i18n.locales.includes(first as Locale)) {
-            setCurrentLang(first)
-        } else {
-            setCurrentLang(i18n.defaultLocale)
-        }
-    }, [pathname])
+function SectionHeading({ children }: { children: React.ReactNode }) {
+    return (
+        <h3 className="pt-6 pb-1 text-[11px] font-medium text-muted-foreground first:pt-0">
+            {children}
+        </h3>
+    )
+}
 
-    useEffect(() => {
-        if (open) {
-            const storedSendShortcut = localStorage.getItem(
-                STORAGE_KEYS.sendShortcut,
-            )
-            setSendShortcut(storedSendShortcut || "ctrl-enter")
+function GeneralTab() {
+    const dict = useDictionary()
+    const t = dict.settings
+    const engine = useChatEngine()
+    const router = useRouter()
+    const pathname = usePathname()
+    const search = useSearchParams()
+    const theme = useSettingsStore((s) => s.theme)
+    const setTheme = useSettingsStore((s) => s.setTheme)
+    const sendShortcut = useSettingsStore((s) => s.sendShortcut)
+    const setSendShortcut = useSettingsStore((s) => s.setSendShortcut)
+    const preferencesReady = useSettingsStore((s) => s.preferencesReady)
+    const currentLang =
+        (pathname.split("/").filter(Boolean)[0] as Locale) || i18n.defaultLocale
+    const trailingSlash =
+        process.env.NEXT_PUBLIC_NIMI_DRAWIO_STATIC_EXPORT === "1"
 
-            setShowRecentChats(
-                localStorage.getItem(STORAGE_KEYS.showRecentChats) !== "false",
-            )
-            setShowMyTemplates(
-                localStorage.getItem(STORAGE_KEYS.showMyTemplates) !== "false",
-            )
-            setShowQuickExamples(
-                localStorage.getItem(STORAGE_KEYS.showQuickExamples) !==
-                    "false",
-            )
-        }
-    }, [open])
-
-    const changeLanguage = (lang: string) => {
-        // Save locale to localStorage for persistence across restarts
-        localStorage.setItem("next-ai-draw-io-locale", lang)
-
-        void invokeShell("drawio.locale.set", { locale: lang }).catch(
-            (error) => {
-                console.error("Could not change the menu language:", error)
-            },
-        )
-
-        const parts = pathname.split("/")
-        if (parts.length > 1 && i18n.locales.includes(parts[1] as Locale)) {
-            parts[1] = lang
-        } else {
-            parts.splice(1, 0, lang)
-        }
-        const newPath = parts.join("/") || "/"
-        const searchStr = search?.toString() ? `?${search.toString()}` : ""
-        router.push(newPath + searchStr)
-    }
+    const changeLanguage = (lang: string) =>
+        engine.leavePage((sessionId) => {
+            noteAction("change language")
+            localStorage.setItem(STORAGE_KEYS.locale, lang)
+            const parts = pathname.split("/").filter(Boolean)
+            if (parts.length > 0 && i18n.locales.includes(parts[0] as Locale)) {
+                parts[0] = lang
+            } else {
+                parts.unshift(lang)
+            }
+            const nextPath = `/${parts.join("/")}${trailingSlash ? "/" : ""}`
+            const params = new URLSearchParams(search.toString())
+            if (sessionId) params.set("session", sessionId)
+            const query = params.toString() ? `?${params.toString()}` : ""
+            router.replace(`${nextPath}${query}`)
+        })
 
     return (
-        <DialogContent className="sm:max-w-lg p-0 gap-0 max-h-[90vh] flex flex-col overflow-hidden">
-            {/* Header */}
-            <DialogHeader className="px-6 pt-6 pb-4">
-                <DialogTitle>{dict.settings.title}</DialogTitle>
-                <DialogDescription className="mt-1">
-                    {dict.settings.description}
-                </DialogDescription>
-            </DialogHeader>
-
-            {/* Content */}
-            <div className="px-6 pb-6 overflow-y-auto flex-1 scrollbar-thin">
-                <div className="divide-y divide-border-subtle">
-                    {/* API Keys & Models */}
-                    {onOpenModelConfig && (
-                        <SettingItem
-                            label={dict.nimi.models}
-                            description={dict.nimi.modelsDescription}
+        <div>
+            <SectionHeading>{t.sectionInterface}</SectionHeading>
+            <div className="divide-y divide-border">
+                <Row label={t.theme} description={t.themeDescription}>
+                    <Segmented<ThemePreference>
+                        label={t.theme}
+                        value={theme}
+                        onChange={(nextTheme) => {
+                            noteAction("change theme")
+                            setTheme(nextTheme)
+                        }}
+                        options={[
+                            {
+                                value: "light",
+                                label: t.themeLight,
+                                icon: <Sun />,
+                            },
+                            {
+                                value: "dark",
+                                label: t.themeDarkMode,
+                                icon: <Moon />,
+                            },
+                            {
+                                value: "system",
+                                label: t.themeSystem,
+                                icon: <Monitor />,
+                            },
+                        ]}
+                    />
+                </Row>
+                <Row
+                    label={t.language}
+                    description={
+                        engine.isBusy
+                            ? dict.sessionHistory.busyHint
+                            : t.languageDescription
+                    }
+                    htmlFor="language-select"
+                >
+                    <Select
+                        value={currentLang}
+                        onValueChange={changeLanguage}
+                        disabled={engine.isBusy}
+                    >
+                        <SelectTrigger
+                            id="language-select"
+                            className="h-8 w-[132px] rounded-lg"
                         >
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-9 w-9 p-0"
-                                onClick={() => {
-                                    onOpenChange(false)
-                                    onOpenModelConfig()
-                                }}
-                                aria-label={dict.nimi.models}
-                            >
-                                <ChevronRight className="h-4 w-4" />
-                            </Button>
-                        </SettingItem>
-                    )}
-
-                    {/* Language */}
-                    <SettingItem
-                        label={dict.settings.language}
-                        description={dict.settings.languageDescription}
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {i18n.locales.map((locale) => (
+                                <SelectItem key={locale} value={locale}>
+                                    {LANGUAGE_LABELS[locale]}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </Row>
+                <Row
+                    label={t.sendShortcut}
+                    description={t.sendShortcutDescription}
+                    htmlFor="send-shortcut-select"
+                >
+                    <Select
+                        value={sendShortcut}
+                        onValueChange={(value) =>
+                            setSendShortcut(value as SendShortcut)
+                        }
+                        disabled={!preferencesReady}
                     >
-                        <Select
-                            value={currentLang}
-                            onValueChange={changeLanguage}
+                        <SelectTrigger
+                            id="send-shortcut-select"
+                            className="h-8 w-auto rounded-lg"
                         >
-                            <SelectTrigger
-                                id="language-select"
-                                className="w-[120px] h-9 rounded-xl"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {i18n.locales.map((locale) => (
-                                    <SelectItem key={locale} value={locale}>
-                                        {LANGUAGE_LABELS[locale]}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </SettingItem>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="enter">
+                                {t.enterToSend}
+                            </SelectItem>
+                            <SelectItem value="ctrl-enter">
+                                {t.ctrlEnterToSend}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </Row>
+            </div>
+        </div>
+    )
+}
 
-                    {/* Theme */}
-                    <SettingItem
-                        label={dict.settings.theme}
-                        description={dict.settings.themeDescription}
-                    >
-                        <Button
-                            id="theme-toggle"
-                            variant="outline"
-                            size="icon"
-                            onClick={onToggleDarkMode}
-                            className="h-9 w-9 rounded-xl border-border-subtle hover:bg-interactive-hover"
-                        >
-                            {darkMode ? (
-                                <Sun className="h-4 w-4" />
-                            ) : (
-                                <Moon className="h-4 w-4" />
-                            )}
-                        </Button>
-                    </SettingItem>
+function DrawingTab() {
+    const dict = useDictionary()
+    const t = dict.settings
+    const settings = useSettingsStore()
+    const maxAllowed = 200000
+    const tokens = Number(settings.maxOutputTokens)
+    const tokensNote = !settings.maxOutputTokens
+        ? undefined
+        : tokens < 1 || tokens > maxAllowed
+          ? formatMessage(t.maxOutputTokensIgnored, { max: maxAllowed })
+          : undefined
 
-                    {/* Draw.io Style */}
-                    <SettingItem
-                        label={dict.settings.drawioStyle}
-                        description={dict.settings.drawioStyleDescription}
-                    >
-                        <Select
-                            value={drawioUi}
-                            onValueChange={(v) =>
-                                onDrawioUiChange(v as DrawioTheme)
-                            }
-                        >
-                            <SelectTrigger
-                                id="drawio-ui-select"
-                                aria-label={dict.settings.drawioStyle}
-                                className="w-[120px] h-9 rounded-xl"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="kennedy">
-                                    {dict.settings.themeDefault}
-                                </SelectItem>
-                                <SelectItem value="atlas">Atlas</SelectItem>
-                                <SelectItem value="dark">
-                                    {dict.settings.themeDark}
-                                </SelectItem>
-                                <SelectItem value="min">
-                                    {dict.settings.themeMinimal}
-                                </SelectItem>
-                                <SelectItem value="sketch">
-                                    {dict.settings.themeSketch}
-                                </SelectItem>
-                                <SelectItem value="simple">
-                                    {dict.settings.themeSimple}
-                                </SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </SettingItem>
+    return (
+        <div className="divide-y divide-border">
+            <Row label={t.diagramStyle} description={t.diagramStyleDescription}>
+                <Segmented<"styled" | "minimal">
+                    label={t.diagramStyle}
+                    value={settings.minimalStyle ? "minimal" : "styled"}
+                    onChange={(value) => {
+                        if (!settings.preferencesReady) return
+                        noteAction("change diagram style")
+                        settings.setMinimalStyle(value === "minimal")
+                    }}
+                    options={[
+                        { value: "styled", label: dict.chat.styledMode },
+                        { value: "minimal", label: dict.chat.minimalStyle },
+                    ]}
+                />
+            </Row>
+            <Row
+                label={t.customSystemMessage}
+                description={t.customSystemMessageDescription}
+                htmlFor="custom-system-message"
+                stacked
+            >
+                <Textarea
+                    id="custom-system-message"
+                    value={settings.customSystemMessage}
+                    disabled={!settings.preferencesReady}
+                    onChange={(e) =>
+                        settings.setCustomSystemMessage(e.target.value)
+                    }
+                    placeholder={t.customSystemMessagePlaceholder}
+                    className="max-h-[180px] min-h-[96px] text-sm"
+                    maxLength={5000}
+                />
+            </Row>
+            <Row
+                label={t.diagramValidation}
+                description={t.diagramValidationDescription}
+                htmlFor="vlm-validation"
+            >
+                <Switch
+                    id="vlm-validation"
+                    disabled={!settings.preferencesReady}
+                    checked={settings.vlmValidationEnabled}
+                    onCheckedChange={settings.setVlmValidationEnabled}
+                />
+            </Row>
+            <Row
+                label={t.maxOutputTokens}
+                description={t.maxOutputTokensDescription}
+                note={tokensNote}
+                htmlFor="max-output-tokens"
+            >
+                <Input
+                    id="max-output-tokens"
+                    type="text"
+                    inputMode="numeric"
+                    disabled={!settings.preferencesReady}
+                    value={settings.maxOutputTokens}
+                    onChange={(e) =>
+                        settings.setMaxOutputTokens(e.target.value)
+                    }
+                    placeholder=""
+                    className="h-8 w-28 text-sm"
+                />
+            </Row>
+        </div>
+    )
+}
 
-                    {/* Diagram Style */}
-                    <SettingItem
-                        label={dict.settings.diagramStyle}
-                        description={dict.settings.diagramStyleDescription}
-                    >
-                        <div className="flex items-center gap-2">
-                            <Switch
-                                id="minimal-style"
-                                checked={minimalStyle}
-                                onCheckedChange={onMinimalStyleChange}
-                            />
-                            <span className="text-sm text-muted-foreground">
-                                {minimalStyle
-                                    ? dict.chat.minimalStyle
-                                    : dict.chat.styledMode}
-                            </span>
-                        </div>
-                    </SettingItem>
+function AboutTab() {
+    const dict = useDictionary()
+    const pathname = usePathname()
+    const lang = pathname.split("/").filter(Boolean)[0] || i18n.defaultLocale
+    const trailingSlash =
+        process.env.NEXT_PUBLIC_NIMI_DRAWIO_STATIC_EXPORT === "1"
+    const aboutPath = `/${lang}/about${trailingSlash ? "/" : ""}`
+    const mcpPath = `/${lang}/mcp${trailingSlash ? "/" : ""}`
 
-                    {/* Panel Visibility */}
-                    <SettingItem
-                        label={dict.settings.panelVisibility}
-                        description={dict.settings.panelVisibilityDescription}
-                    >
-                        <div className="flex flex-col gap-2">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <Switch
-                                    id="show-recent-chats"
-                                    checked={showRecentChats}
-                                    onCheckedChange={(v) =>
-                                        handlePanelToggle(
-                                            STORAGE_KEYS.showRecentChats,
-                                            v,
-                                            setShowRecentChats,
-                                        )
-                                    }
-                                />
-                                <span className="text-xs text-muted-foreground">
-                                    {dict.settings.showRecentChats}
-                                </span>
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <Switch
-                                    id="show-my-templates"
-                                    checked={showMyTemplates}
-                                    onCheckedChange={(v) =>
-                                        handlePanelToggle(
-                                            STORAGE_KEYS.showMyTemplates,
-                                            v,
-                                            setShowMyTemplates,
-                                        )
-                                    }
-                                />
-                                <span className="text-xs text-muted-foreground">
-                                    {dict.settings.showMyTemplates}
-                                </span>
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <Switch
-                                    id="show-quick-examples"
-                                    checked={showQuickExamples}
-                                    onCheckedChange={(v) =>
-                                        handlePanelToggle(
-                                            STORAGE_KEYS.showQuickExamples,
-                                            v,
-                                            setShowQuickExamples,
-                                        )
-                                    }
-                                />
-                                <span className="text-xs text-muted-foreground">
-                                    {dict.settings.showQuickExamples}
-                                </span>
-                            </label>
-                        </div>
-                    </SettingItem>
-
-                    {/* VLM Diagram Validation */}
-                    <SettingItem
-                        label={dict.settings.diagramValidation}
-                        description={dict.settings.diagramValidationDescription}
-                    >
-                        <div className="flex items-center gap-2">
-                            <Switch
-                                id="vlm-validation"
-                                disabled={!preferencesReady}
-                                checked={vlmValidationEnabled}
-                                onCheckedChange={onVlmValidationChange}
-                            />
-                            <span className="text-sm text-muted-foreground">
-                                {vlmValidationEnabled
-                                    ? dict.settings.enabled
-                                    : dict.settings.disabled}
-                            </span>
-                        </div>
-                    </SettingItem>
-
-                    {/* Custom System Message */}
-                    <div className="py-4 space-y-3">
-                        <div className="space-y-0.5">
-                            <Label
-                                htmlFor="custom-system-message"
-                                className="text-sm font-medium"
-                            >
-                                {dict.settings.customSystemMessage}
-                            </Label>
-                            <p className="text-xs text-muted-foreground">
-                                {dict.settings.customSystemMessageDescription}
-                            </p>
-                        </div>
-                        <Textarea
-                            id="custom-system-message"
-                            disabled={!preferencesReady}
-                            value={customSystemMessage}
-                            onChange={(e) =>
-                                onCustomSystemMessageChange(e.target.value)
-                            }
-                            placeholder={
-                                dict.settings.customSystemMessagePlaceholder
-                            }
-                            className="min-h-[80px] max-h-[160px] text-sm"
-                            maxLength={5000}
-                        />
+    return (
+        <div className="space-y-5">
+            <div className="flex items-center gap-3">
+                <BrandMark className="size-10 rounded-xl" />
+                <div>
+                    <div className="text-[15px] font-semibold">
+                        Next AI Draw.io
                     </div>
-
-                    {/* Max Output Tokens */}
-                    <SettingItem
-                        label={dict.settings.maxOutputTokens}
-                        description={dict.settings.maxOutputTokensDescription}
-                    >
-                        <Input
-                            id="max-output-tokens"
-                            type="text"
-                            inputMode="numeric"
-                            disabled={!preferencesReady}
-                            value={maxOutputTokens}
-                            onChange={(e) =>
-                                onMaxOutputTokensChange(e.target.value)
-                            }
-                            placeholder="Nimi default"
-                            className="h-9 w-28 text-sm"
-                        />
-                    </SettingItem>
-
-                    {/* Send Shortcut */}
-                    <SettingItem
-                        label={dict.settings.sendShortcut}
-                        description={dict.settings.sendShortcutDescription}
-                    >
-                        <Select
-                            value={sendShortcut}
-                            onValueChange={(value) => {
-                                setSendShortcut(value)
-                                localStorage.setItem(
-                                    STORAGE_KEYS.sendShortcut,
-                                    value,
-                                )
-                                window.dispatchEvent(
-                                    new CustomEvent("sendShortcutChange", {
-                                        detail: value,
-                                    }),
-                                )
-                            }}
-                        >
-                            <SelectTrigger
-                                id="send-shortcut-select"
-                                className="w-auto h-9 rounded-xl"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="enter">
-                                    {dict.settings.enterToSend}
-                                </SelectItem>
-                                <SelectItem value="ctrl-enter">
-                                    {dict.settings.ctrlEnterToSend}
-                                </SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </SettingItem>
+                    <div className="text-xs text-muted-foreground">
+                        {process.env.APP_VERSION
+                            ? `v${process.env.APP_VERSION}`
+                            : ""}{" "}
+                        · Apache-2.0
+                    </div>
                 </div>
             </div>
+            <p className="max-w-[38em] text-xs leading-relaxed text-muted-foreground">
+                {dict.lobby.lede}
+            </p>
+            <Link
+                href={mcpPath}
+                target="_blank"
+                prefetch={false}
+                className="flex items-start gap-3 rounded-xl border border-border p-3.5 transition-colors hover:bg-accent"
+            >
+                <Terminal className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 space-y-0.5">
+                    <div className="text-[13px] font-medium text-foreground">
+                        {dict.examples.mcpServer}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        {dict.examples.mcpDescription}
+                    </p>
+                </div>
+            </Link>
+            <div className="flex flex-wrap gap-2">
+                <a
+                    href="https://github.com/DayuanJiang/next-ai-draw-io"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:text-foreground"
+                >
+                    <GitHubIcon className="size-3.5" />
+                    DayuanJiang/next-ai-draw-io
+                </a>
+                <a
+                    href="https://github.com/nimiplatform/next-ai-draw-io"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:text-foreground"
+                >
+                    <GitHubIcon className="size-3.5" />
+                    nimiplatform/next-ai-draw-io
+                </a>
+                <Link
+                    href={aboutPath}
+                    target="_blank"
+                    prefetch={false}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:text-foreground"
+                >
+                    <Info className="size-3.5" />
+                    {dict.settings.projectWebsite}
+                </Link>
+            </div>
+        </div>
+    )
+}
 
-            {/* Footer */}
-            <div className="px-6 py-4 border-t border-border-subtle bg-surface-1/50 rounded-b-2xl">
-                <div className="flex items-center justify-center gap-3">
-                    <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Tag className="h-3 w-3" />
-                        {process.env.APP_VERSION}
-                    </span>
-                    <span className="text-muted-foreground">·</span>
-                    <a
-                        href="https://github.com/DayuanJiang/next-ai-draw-io"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
-                    >
-                        <Github className="h-3 w-3" />
-                        GitHub
-                    </a>
-                    {process.env.NEXT_PUBLIC_SHOW_ABOUT_AND_NOTICE ===
-                        "true" && (
+export function SettingsDialog() {
+    const dict = useDictionary()
+    const t = dict.settings
+    const open = useUiStore((s) => s.settingsOpen)
+    const setOpen = useUiStore((s) => s.setSettingsOpen)
+    const tab = useUiStore((s) => s.settingsTab)
+    const setTab = useUiStore((s) => s.setSettingsTab)
+    const preferencesError = useSettingsStore((s) => s.preferencesError)
+    const retryPreferences = useSettingsStore((s) => s.retryPreferences)
+
+    const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
+        { id: "models", label: t.tabModels, icon: <Sparkles /> },
+        { id: "general", label: t.tabGeneral, icon: <Settings2 /> },
+        { id: "drawing", label: t.tabDrawing, icon: <PenTool /> },
+        { id: "about", label: t.tabAbout, icon: <Info /> },
+    ]
+    const current = tabs.find((item) => item.id === tab) ?? tabs[0]
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent className="flex h-[min(640px,88vh)] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl md:flex-row">
+                <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-surface-1 p-2 md:w-48 md:flex-col md:overflow-visible md:border-r md:border-b-0 md:p-3">
+                    <DialogTitle className="hidden px-2 pt-1 pb-3 text-[15px] md:block">
+                        {t.title}
+                    </DialogTitle>
+                    {tabs.map((item) => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setTab(item.id)}
+                            className={cn(
+                                "flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[13px] text-muted-foreground hover:text-foreground [&_svg]:size-4",
+                                current.id === item.id &&
+                                    "bg-card font-medium text-foreground shadow-float",
+                            )}
+                            aria-current={
+                                current.id === item.id ? "page" : undefined
+                            }
+                            data-testid={`settings-tab-${item.id}`}
+                        >
+                            {item.icon}
+                            {item.label}
+                        </button>
+                    ))}
+                </nav>
+                <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    <DialogDescription className="sr-only">
+                        {t.description}
+                    </DialogDescription>
+                    {current.id === "models" ? (
+                        <NimiModelConfigPanel open={open} />
+                    ) : (
                         <>
-                            <span className="text-muted-foreground">·</span>
-                            <a
-                                href={`/${currentLang}/about${currentLang === "zh" ? "/cn" : currentLang === "ja" ? "/ja" : ""}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
-                            >
-                                <Info className="h-3 w-3" />
-                                {dict.nav.about}
-                            </a>
+                            <SettingsHeader>
+                                <h2 className="font-semibold">
+                                    {current.label}
+                                </h2>
+                            </SettingsHeader>
+                            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scrollbar-thin">
+                                {preferencesError && (
+                                    <div
+                                        role="alert"
+                                        className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                                    >
+                                        {preferencesError}{" "}
+                                        <button
+                                            type="button"
+                                            className="font-medium underline"
+                                            onClick={() => {
+                                                void retryPreferences()
+                                            }}
+                                        >
+                                            Retry preferences
+                                        </button>
+                                    </div>
+                                )}
+                                {current.id === "general" && <GeneralTab />}
+                                {current.id === "drawing" && <DrawingTab />}
+                                {current.id === "about" && <AboutTab />}
+                            </div>
                         </>
                     )}
-                </div>
-            </div>
-        </DialogContent>
-    )
-}
-
-export function SettingsDialog(props: SettingsDialogProps) {
-    return (
-        <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-            <Suspense
-                fallback={
-                    <DialogContent className="sm:max-w-lg p-0">
-                        <div className="h-80 flex items-center justify-center">
-                            <div className="animate-spin h-6 w-6 border-2 border-primary border-t-transparent rounded-full" />
-                        </div>
-                    </DialogContent>
-                }
-            >
-                <SettingsContent {...props} />
-            </Suspense>
+                </section>
+            </DialogContent>
         </Dialog>
     )
 }

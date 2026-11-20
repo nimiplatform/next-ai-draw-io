@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid"
-import { currentNimiSessionSignal } from "./nimi/client"
+import { currentNimiSessionSignal, isNimiRuntimeConnected } from "./nimi/client"
 import {
     listDocuments,
     readDocument,
@@ -7,7 +7,6 @@ import {
     writeDocument,
 } from "./nimi/documents"
 
-// Types
 export interface Template {
     id: string
     title: string
@@ -15,7 +14,7 @@ export interface Template {
     description?: string
     createdAt: number
     updatedAt: number
-    clickCount: number
+    clickCount?: number
     runCount: number
     lastUsedAt: number
     pinned: boolean
@@ -34,20 +33,21 @@ export type TemplateCreateInput = Pick<Template, "prompt"> &
         >
     >
 
-// Default title: first 20 chars of trimmed prompt, with ellipsis if truncated
-const DEFAULT_TITLE_MAX_LENGTH = 20
+const DEFAULT_TITLE_MAX_LENGTH = 60
 
 export function generateDefaultTitle(prompt: string): string {
     const trimmed = prompt.trim()
     if (trimmed.length <= DEFAULT_TITLE_MAX_LENGTH) return trimmed
-    return trimmed.slice(0, DEFAULT_TITLE_MAX_LENGTH).trim() + "..."
+    return `${trimmed.slice(0, DEFAULT_TITLE_MAX_LENGTH).trim()}...`
 }
 
 export async function getAllTemplates(): Promise<Template[]> {
+    if (!isNimiRuntimeConnected()) return []
     return sortTemplates(await listDocuments<Template>("templates"))
 }
 
 export async function getTemplate(id: string): Promise<Template | null> {
+    if (!isNimiRuntimeConnected()) return null
     return readDocument<Template>("templates", id)
 }
 
@@ -123,7 +123,7 @@ export async function incrementClickCount(id: string): Promise<void> {
     const template = await getTemplate(id)
     signal.throwIfAborted()
     if (template)
-        await updateTemplate(id, { clickCount: template.clickCount + 1 })
+        await updateTemplate(id, { clickCount: (template.clickCount ?? 0) + 1 })
 }
 
 export async function incrementRunCount(id: string): Promise<void> {
@@ -137,8 +137,6 @@ export async function incrementRunCount(id: string): Promise<void> {
         })
 }
 
-// Search
-
 export function searchTemplates(
     templates: Template[],
     query: string,
@@ -147,28 +145,21 @@ export function searchTemplates(
     const lowerQuery = query.toLowerCase()
     return templates.filter((t) => {
         const titleMatch = t.title.toLowerCase().includes(lowerQuery)
+        const promptMatch = t.prompt.toLowerCase().includes(lowerQuery)
         const descMatch =
             t.description?.toLowerCase().includes(lowerQuery) ?? false
-        return titleMatch || descMatch
+        return titleMatch || promptMatch || descMatch
     })
 }
-
-// Sorting
 
 export function sortTemplates(templates: Template[]): Template[] {
     return [...templates].sort((a, b) => {
-        // pinned desc
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
-        // runCount desc
         if (a.runCount !== b.runCount) return b.runCount - a.runCount
-        // lastUsedAt desc
         if (a.lastUsedAt !== b.lastUsedAt) return b.lastUsedAt - a.lastUsedAt
-        // updatedAt desc
         return b.updatedAt - a.updatedAt
     })
 }
-
-// Import / Export
 
 export const TEMPLATE_EXPORT_SCHEMA_VERSION = 1
 

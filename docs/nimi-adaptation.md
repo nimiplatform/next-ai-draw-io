@@ -1,6 +1,31 @@
 # Next AI Draw.io — Nimi adaptation
 
-This fork adapts [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io), based on commit `027cd88c9088ad5b2d6deff4641dc47ded06afd2` (0.4.16). The original [Apache-2.0 license](../LICENSE), upstream identity and credits remain. The fork is [nimiplatform/next-ai-draw-io](https://github.com/nimiplatform/next-ai-draw-io). The immutable [v0.4.16 release](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.16) was not admitted to the Registry. The corrected [v0.4.17 release](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.17) is published from `f6e331e008a712b92140356e688ae548109dac9e`; [Registry submission #54](https://github.com/nimiplatform/nimi-app-registry/pull/54) was approved and merged as `96a9615`. The current version, [v0.4.18](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.18), is publicly released and immutable; its [Registry update #55](https://github.com/nimiplatform/nimi-app-registry/pull/55) was approved and merged as `fcb78658b3edb26da92e8aa23ffca10606b92cc3`.
+This fork adapts [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io), originally forked at commit `027cd88c9088ad5b2d6deff4641dc47ded06afd2` (0.4.16) and refreshed in local candidate `0.4.24` through upstream `0.5.1` at commit `9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`. The original [Apache-2.0 license](../LICENSE), upstream identity and credits remain. The fork is [nimiplatform/next-ai-draw-io](https://github.com/nimiplatform/next-ai-draw-io) (default branch `nimi`, `app_id: io.github.nimiplatform.next-ai-draw-io`, `public_slug: next-ai-draw-io`).
+
+## 0.4.24 upstream 0.5.1 sync, public 0.24 packages, and hosted Web candidate — 2026-11-21
+
+Candidate `0.4.24` merges 219 upstream commits (`027cd88c9088ad5b2d6deff4641dc47ded06afd2..9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`, upstream `0.5.1`) onto the fork's Nimi Desktop/Web/Android baseline (`48bb8b5d130a15b257555c2873247560d66fe4e5`) while upgrading all Nimi dependencies to published npm packages (`@nimiplatform/app-tools` `^0.16.0-rc.10`, `@nimiplatform/sdk` `^0.24.0-rc.10`, `@nimiplatform/kit` `^0.24.0-rc.16` with matching native carriers, `@nimiplatform/sdk-adapter-vercel-ai` `^0.6.2`, `@nimiplatform/nimi-coding` `0.7.0`, `electron` `^45.4.1`, `ai` `^7.0.171` / `@ai-sdk/react` `^4.0.182`). All local `.tgz` overrides in `pnpm-workspace.yaml` are removed.
+
+### Static Hosted Web & PC route ownership (`runtime.consume` only)
+
+Next AI Draw.io declares only `app_access: [runtime.consume]` and `capability_contract_refs: [text.generate]`. It neither provides nor consumes PC App Integrations (`integration.provide` / `integration.consume` are absent):
+
+- **What PC version ordinary users need**:
+  - **Web users** do **not** need the Next AI Draw.io PC App installed at all. They only need Nimi Home / Runtime on their primary PC supporting the `0.24` remote-app-session (`runtime.consume`) channel.
+  - **Desktop App users** currently have `0.4.23` on Catalog; publishing and admitting `0.4.24` delivers upstream `0.5.1` (`draw.io` `v32.0.2`, `sequence`/`swimlane`/`usecase` layouts, inline version strip/cards, selection prompts) and the `0.24` Nimi SDK/Kit cohort on Desktop.
+- **Static Hosted Web bundle (`pnpm run build:web:release`)**:
+  - Stages a static Next export (`output: 'export'`) with `assetPrefix: '/_releases/<version>'`, bundled `jgraph/drawio` `v32.0.2` under `/_releases/<version>/drawio/`, root `/` OAuth entry/callback (`https://next-ai-draw-io.nimi.xyz/`), client `io.github.nimiplatform.next-ai-draw-io.web`, and `nimi-web-bundle.json`.
+  - AI chat and diagram validation run directly in the browser via `nimiAIFetch` → Nimi SDK (`runtime.consume`).
+  - `get_diagram_guide` (`sequence`, `swimlane`, `usecase`) and `get_shape_library` (30 bundled shape-library guides in `lib/shape-library-data.ts`) run in-memory without `node:fs` or a Next server.
+  - Telemetry (`/api/log-*`, Langfuse, Google Analytics), hosted multi-provider keys, access codes, and `/admin` remain disabled (`telemetry: []`).
+  - `/api/parse-url` remains available on Desktop and local `dev:web` (with SSRF protection); in static Hosted Web builds, `extractUrlContent` reads CORS-accessible public URLs directly in the browser and surfaces a clear localized CORS message when a target site blocks cross-origin reads.
+  - Managed storage (`drawio/sessions/`, `drawio/templates/`, `drawio/preferences/`) remains partitioned per registered Nimi source (`desktop`, `.web.dev`, `.web`, `.android.dev`). Users transfer diagrams across sources via `.drawio` XML export and open.
+
+See the top of [README.md](../README.md) for the exact `0.4.24` local Windows `.nimiapp` and `nimi-web-0.4.24.zip` digests, PC and Web real-model acceptance results, and unexecuted public-release boundaries.
+
+---
+
+The earlier immutable [v0.4.16 release](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.16) was not admitted to the Registry. The corrected [v0.4.17 release](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.17) is published from `f6e331e008a712b92140356e688ae548109dac9e`; [Registry submission #54](https://github.com/nimiplatform/nimi-app-registry/pull/54) was approved and merged as `96a9615`. [v0.4.18](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.18) was admitted via [PR #55](https://github.com/nimiplatform/nimi-app-registry/pull/55), and [v0.4.23](https://github.com/nimiplatform/next-ai-draw-io/releases/tag/v0.4.23) via [PR #92](https://github.com/nimiplatform/nimi-app-registry/pull/92).
 
 ## Windows installed update — 2026-10-13
 

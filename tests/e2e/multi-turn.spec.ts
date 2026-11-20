@@ -3,12 +3,14 @@ import {
     createMixedMock,
     createMultiTurnMock,
     expect,
+    getIframeContent,
+    openApp,
     sendMessage,
     test,
     waitForComplete,
     waitForText,
 } from "./lib/fixtures"
-import { createTextOnlyResponse } from "./lib/helpers"
+import { createTextOnlyResponse, sse } from "./lib/helpers"
 
 test.describe("Multi-turn Conversation", () => {
     test("handles multiple diagram requests in sequence", async ({ page }) => {
@@ -26,10 +28,7 @@ test.describe("Multi-turn Conversation", () => {
             ]),
         )
 
-        await page.goto("/", { waitUntil: "networkidle" })
-        await page
-            .locator("iframe")
-            .waitFor({ state: "visible", timeout: 30000 })
+        await openApp(page)
 
         // First request
         await sendMessage(page, "Draw first box")
@@ -40,7 +39,10 @@ test.describe("Multi-turn Conversation", () => {
         await waitForText(page, "Creating diagram 2...")
 
         // Both messages should be visible
-        await expect(page.locator('text="Draw first box"')).toBeVisible()
+        // (The first one is also the chat's title)
+        await expect(
+            page.getByRole("paragraph").filter({ hasText: "Draw first box" }),
+        ).toBeVisible()
         await expect(page.locator('text="Draw second box"')).toBeVisible()
     })
 
@@ -63,10 +65,7 @@ test.describe("Multi-turn Conversation", () => {
             })
         })
 
-        await page.goto("/", { waitUntil: "networkidle" })
-        await page
-            .locator("iframe")
-            .waitFor({ state: "visible", timeout: 30000 })
+        await openApp(page)
 
         // First message
         await sendMessage(page, "Hello")
@@ -93,10 +92,7 @@ test.describe("Multi-turn Conversation", () => {
             ]),
         )
 
-        await page.goto("/", { waitUntil: "networkidle" })
-        await page
-            .locator("iframe")
-            .waitFor({ state: "visible", timeout: 30000 })
+        await openApp(page)
 
         // Ask for explanation first
         await sendMessage(page, "Explain the architecture")
@@ -108,5 +104,60 @@ test.describe("Multi-turn Conversation", () => {
         // Then ask for diagram
         await sendMessage(page, "Now show it as a diagram")
         await waitForComplete(page)
+        // The diagram is on the canvas
+        await expect(
+            getIframeContent(page).getByText("Architecture", { exact: true }),
+        ).toBeVisible({ timeout: 15000 })
+    })
+
+    test("sends the thinking of an earlier answer with its own turn only", async ({
+        page,
+    }) => {
+        // Signed or encrypted for the model that wrote it (GPT-6 Luna through
+        // Bedrock): another model refuses it, and it is most of a long
+        // chat's request
+        const bodies: any[] = []
+        await page.route("**/api/chat", async (route) => {
+            bodies.push(route.request().postDataJSON())
+            const n = bodies.length
+            await route.fulfill({
+                status: 200,
+                contentType: "text/event-stream",
+                body: sse([
+                    { type: "start", messageId: `msg_${n}` },
+                    { type: "start-step" },
+                    { type: "reasoning-start", id: `r${n}` },
+                    {
+                        type: "reasoning-delta",
+                        id: `r${n}`,
+                        delta: `Plan ${n}`,
+                    },
+                    {
+                        type: "reasoning-end",
+                        id: `r${n}`,
+                        providerMetadata: {
+                            bedrock: { redactedContent: `ENCRYPTED-${n}` },
+                        },
+                    },
+                    { type: "text-start", id: `t${n}` },
+                    { type: "text-delta", id: `t${n}`, delta: `Answer ${n}` },
+                    { type: "text-end", id: `t${n}` },
+                    { type: "finish-step" },
+                    { type: "finish" },
+                ]),
+            })
+        })
+        await openApp(page)
+        await sendMessage(page, "First question")
+        await waitForText(page, "Answer 1")
+        // The chat keeps the thinking of the first answer
+        await expect(page.getByText("Plan 1")).toBeAttached()
+        await sendMessage(page, "Second question")
+        await waitForText(page, "Answer 2")
+
+        const sent = JSON.stringify(bodies[1].messages)
+        expect(sent).toContain("Answer 1")
+        expect(sent).not.toContain("Plan 1")
+        expect(sent).not.toContain("ENCRYPTED-1")
     })
 })

@@ -5,6 +5,7 @@ declare global {
             platform: NodeJS.Platform
             isElectron: boolean
             onOpenSettings: (callback: () => void) => () => void
+            savePreviewAsPdf?: (defaultFilename: string) => Promise<boolean>
         }
     }
 }

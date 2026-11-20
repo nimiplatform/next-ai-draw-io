@@ -1,3 +1,9 @@
+# 0.4.24 — Upstream 0.5.1 refresh, public Nimi 0.24 upgrade, and hosted Web candidate
+
+Merges upstream `DayuanJiang/next-ai-draw-io` `0.5.1` (`9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`) while retaining Nimi session/AIConfig routing, managed document storage, and Apache-2.0 attribution. Upgrades to public npm `@nimiplatform/app-tools` `0.16.0-rc.10`, `@nimiplatform/sdk` `0.24.0-rc.10`, `@nimiplatform/kit` `0.24.0-rc.16`, `@nimiplatform/sdk-adapter-vercel-ai` `0.6.2`, `@nimiplatform/nimi-coding` `0.7.0`, and Electron `45.4.1`, removing all local tarball overrides.
+
+Adds the upstream `0.5.1` workspace, bundled `jgraph/drawio` `v32.0.2`, inline version cards/strip with diff and restore, selection-scoped AI prompts, compact `mxCell` / `<mxStyle>` streaming, and `get_diagram_guide` automatic layouts (`sequence`, `swimlane`, `usecase`). Adds `public_slug: next-ai-draw-io`, `build:web:release`, and `.github/workflows/nimi-web-release.yml` for static Hosted Web bundles (`https://next-ai-draw-io.nimi.xyz`). Publication, Registry admission, and live hosted deployment remain separate steps.
+
 # 0.4.23 — Bundled fonts for Windows builds
 
 Bundles the existing Plus Jakarta Sans and JetBrains Mono fonts with their SIL Open Font Licenses. Next.js now loads these local files, avoiding the Google Fonts download URL parsing failure encountered by the Windows 0.4.22 release build. The 0.4.22 tag is retained; that release did not complete. The Windows business acceptance below remains applicable to the unchanged diagram workflow; the new package and font loading are verified separately.
