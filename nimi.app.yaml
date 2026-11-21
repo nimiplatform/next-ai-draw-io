@@ -69,3 +69,88 @@ metadata:
   author: DayuanJiang and Next AI Draw.io contributors; Nimi adaptation contributors
   homepage_url: https://github.com/nimiplatform/next-ai-draw-io
   support_url: https://github.com/nimiplatform/next-ai-draw-io/issues
+  storefront:
+    category: design-diagrams
+    default_locale: en
+    locales:
+      en:
+        tags:
+          - Diagrams
+          - draw.io
+          - Flowcharts
+          - Cloud Architecture
+          - Local-First
+        highlights:
+          - title: Natural-Language Diagramming
+            description: Describe flowcharts, cloud architectures, sequence, swimlane, or use-case diagrams in plain text and refine selected shapes on the canvas.
+          - title: Full Bundled draw.io Canvas
+            description: Edit generated diagrams manually with an offline bundled draw.io editor, 30+ cloud and standard shape libraries, and full XML precision.
+          - title: Multimodal Inputs & Version History
+            description: Recreate diagrams from images, PDFs, text files, or URLs, then compare inline version cards and restore any earlier version in one click.
+          - title: Nimi AI Routing & Managed Storage
+            description: Choose local or cloud tool-calling models in Nimi AI, store chats and templates in Nimi storage, and export drawio, PNG, or SVG files.
+      zh:
+        display_name: Next AI Draw.io
+        summary: 用自然语言、图片、PDF 或网页创建并持续编辑 draw.io 图表，内置完整画布、版本对比恢复与多格式导出。
+        introduction: NIMI_APP.zh.md
+        tags:
+          - 智能绘图
+          - draw.io
+          - 流程图
+          - 云架构图
+          - 版本对比
+        highlights:
+          - title: 自然语言生成与精准局部修改
+            description: 用一句话生成流程图、云架构图、时序图、泳道图与用例图，也可以在画布中框选指定图形，让 AI 只调整选中部分。
+          - title: 内置完整离线 draw.io 画布
+            description: 集成离线 draw.io 编辑器与 30+ 常见云厂商和专业图形库，AI 生成后可随时手动拖拽、排版和微调样式。
+          - title: 图片文档转图与版本历史恢复
+            description: 支持上传 PNG/JPEG/WebP 截图、含文字层的 PDF、文本文件或网页链接辅助绘图，每次改动自动生成版本卡可随时对比与回退。
+          - title: Nimi 统一模型与私有托管存储
+            description: 通过 Nimi AI 选用支持工具调用的本地或云端模型，对话与模板保存在你的主 PC 私有空间，支持导出 .drawio、PNG 与 SVG。
+    media:
+      cover:
+        path: assets/storefront/cover-en.webp
+        locales:
+          zh: assets/storefront/cover-zh.webp
+      gallery:
+        - id: architecture-diagram
+          kind: image
+          path: assets/storefront/cover-en.webp
+          locales:
+            zh: assets/storefront/cover-zh.webp
+          caption:
+            en: "Natural-language diagramming: generate complex editable architectures with animated connectors and inline version cards."
+            zh: "自然语言生成专业图表：在完整 draw.io 画布上快速生成带动态连线的架构图与版本卡。"
+        - id: cloud-architecture
+          kind: image
+          path: assets/storefront/cloud-architecture-en.webp
+          locales:
+            zh: assets/storefront/cloud-architecture-zh.webp
+          caption:
+            en: "Image-to-diagram and cloud icons: recreate a sketch into an editable AWS architecture on the draw.io canvas."
+            zh: "图片复刻与云图形库：上传参考草图，直接生成可继续编辑的 AWS 云架构图。"
+        - id: version-iteration
+          kind: image
+          path: assets/storefront/version-iteration-en.webp
+          locales:
+            zh: assets/storefront/version-iteration-zh.webp
+          caption:
+            en: "Iterative editing and version history: compare v1/v2 thumbnails, highlight AI changes, and restore any earlier version."
+            zh: "多轮迭代与版本历史：顶部 v1/v2 缩略图对比、AI 改动高亮提示与一键恢复历史版本。"
+        - id: lobby-multimodal
+          kind: image
+          path: assets/storefront/lobby-en.webp
+          locales:
+            zh: assets/storefront/lobby-zh.webp
+          caption:
+            en: "Quick-start workspace: prompt directly, pick a built-in example, attach images/PDFs/URLs, or open a .drawio file."
+            zh: "快速起稿入口：输入文字描述、选用内置示例、附加图片/PDF/网页，或直接打开本地 .drawio 文件。"
+        - id: canvas-export
+          kind: image
+          path: assets/storefront/export-en.webp
+          locales:
+            zh: assets/storefront/export-zh.webp
+          caption:
+            en: "Native multi-format export: save diagrams as .drawio XML, PNG, SVG, or editable .drawio.svg through system dialogs."
+            zh: "多格式原生导出：通过系统对话框导出 .drawio XML、PNG、SVG 或可继续编辑的 .drawio.svg。"

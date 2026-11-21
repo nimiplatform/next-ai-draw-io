@@ -1,8 +1,8 @@
-# 0.4.24 — Upstream 0.5.1 refresh, public Nimi 0.24 upgrade, and hosted Web candidate
+# 0.4.24 — Upstream 0.5.1 refresh, public Nimi 0.24 upgrade, and bilingual storefront
 
-Merges upstream `DayuanJiang/next-ai-draw-io` `0.5.1` (`9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`) while retaining Nimi session/AIConfig routing, managed document storage, and Apache-2.0 attribution. Upgrades to public npm `@nimiplatform/app-tools` `0.16.0-rc.10`, `@nimiplatform/sdk` `0.24.0-rc.10`, `@nimiplatform/kit` `0.24.0-rc.16`, `@nimiplatform/sdk-adapter-vercel-ai` `0.6.2`, `@nimiplatform/nimi-coding` `0.7.0`, and Electron `45.4.1`, removing all local tarball overrides.
+Merges upstream `DayuanJiang/next-ai-draw-io` `0.5.1` (`9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`) while retaining Nimi session/AIConfig routing, managed document storage, and Apache-2.0 attribution. Upgrades to public npm `@nimiplatform/app-tools` `0.16.0-rc.12`, `@nimiplatform/sdk` `0.24.0-rc.10`, `@nimiplatform/kit` `0.24.0-rc.16`, `@nimiplatform/sdk-adapter-vercel-ai` `0.6.2`, `@nimiplatform/nimi-coding` `0.7.0`, and Electron `45.4.1`, removing all local tarball overrides.
 
-Adds the upstream `0.5.1` workspace, bundled `jgraph/drawio` `v32.0.2`, inline version cards/strip with diff and restore, selection-scoped AI prompts, compact `mxCell` / `<mxStyle>` streaming, and `get_diagram_guide` automatic layouts (`sequence`, `swimlane`, `usecase`). Adds `public_slug: next-ai-draw-io`, `build:web:release`, and `.github/workflows/nimi-web-release.yml` for static Hosted Web bundles (`https://next-ai-draw-io.nimi.xyz`). Publication, Registry admission, and live hosted deployment remain separate steps.
+Adds the upstream `0.5.1` workspace, bundled `jgraph/drawio` `v32.0.2`, inline version cards/strip with diff and restore, selection-scoped AI prompts, compact `mxCell` / `<mxStyle>` streaming, and `get_diagram_guide` automatic layouts (`sequence`, `swimlane`, `usecase`). Adds bilingual English/Chinese storefront presentation (`design-diagrams` category, localized copy/highlights/tags, `NIMI_APP.zh.md`, 16:9 localized cover and 4 gallery screenshots) and syncs the managed release workflow for deduplicated `*-storefront-media.zip` aggregation. Publication, Registry admission, and any future hosted Web release remain separate steps.
 
 # 0.4.23 — Bundled fonts for Windows builds
 
