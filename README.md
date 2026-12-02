@@ -179,7 +179,7 @@ https://github.com/user-attachments/assets/66b9f12f-219f-4d62-acc0-0725e6850eec
 
 ## Nimi App adaptation
 
-This fork adapts [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io) (originally forked at commit `027cd88c9088ad5b2d6deff4641dc47ded06afd2`, version 0.4.16, and refreshed through upstream `0.5.1` at commit `9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`) for the Nimi ecosystem. The upstream project, attribution, and [Apache-2.0 license](./LICENSE) are retained. Nimi integration changes are maintained by the Nimi adaptation contributors.
+This fork adapts [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io) (originally forked at commit `027cd88c9088ad5b2d6deff4641dc47ded06afd2`, version 0.4.16, and refreshed through upstream `v0.5.2` at commit `75f0df30663aa26d9c65c1b9563e2db1a597924f`) for the Nimi ecosystem. The upstream project, attribution, and [Apache-2.0 license](./LICENSE) are retained. Nimi integration changes are maintained by the Nimi adaptation contributors.
 
 The adaptation preserves the Next.js application, draw.io editor, generation and editing tools, layout guides, document/image inputs, version history, templates, and exports. See [Nimi setup and acceptance](./docs/nimi-adaptation.md) for pinned dependencies, architecture, development instructions, and the verified status. The upstream deployment/provider instructions below describe the original application; they do not establish Nimi App access or acceptance.
 
@@ -307,6 +307,18 @@ Then ask the AI for "a flowchart of user authentication with login, MFA and sess
 -   Version history, several pages, export as `.drawio`, `.png`, `.svg` or `.drawio.svg`, and auto-save to `~/.next-ai-drawio/`; the draw.io editor ships inside the package, so the preview works offline
 
 The [MCP server page](https://next-ai-drawio.jiang.jp/en/mcp) has the setup for Codex, VS Code, Cursor and other clients, every tool, and how it compares with other draw.io MCP servers.
+
+### Why Next AI Draw.io is better than draw.io's official MCP server
+
+If you keep changing a diagram after the AI has drawn it, use Next AI Draw.io. You and the AI share one canvas, so the AI sees what you select and what you change.
+
+| What you do | draw.io's official MCP server and plugin | Next AI Draw.io |
+|---|---|---|
+| Select two shapes and say "make these two red" | The AI does not know which two | **The AI changes those two** |
+| Change the diagram by hand | The AI sees it only after you save it to a file | **The AI reads the canvas before it edits** |
+| Want to know what the AI changed | Nothing on the diagram shows it | **The change is outlined** |
+| Want to take the AI's change back | Ask the AI to change it again | **Press Ctrl+Z** |
+| Want to watch the AI draw | It opens when it is done | **You watch it being drawn** |
 
 ### Compared with draw.io's built-in AI
 

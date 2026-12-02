@@ -1,6 +1,12 @@
 # Next AI Draw.io — Nimi adaptation
 
-This fork adapts [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io), originally forked at commit `027cd88c9088ad5b2d6deff4641dc47ded06afd2` (0.4.16) and refreshed in local candidate `0.4.24` through upstream `0.5.1` at commit `9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`. The original [Apache-2.0 license](../LICENSE), upstream identity and credits remain. The fork is [nimiplatform/next-ai-draw-io](https://github.com/nimiplatform/next-ai-draw-io) (default branch `nimi`, `app_id: io.github.nimiplatform.next-ai-draw-io`, `public_slug: next-ai-draw-io`).
+This fork adapts [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io), originally forked at commit `027cd88c9088ad5b2d6deff4641dc47ded06afd2` (0.4.16) and refreshed in local candidate `0.4.24` through upstream `v0.5.2` at commit `75f0df30663aa26d9c65c1b9563e2db1a597924f`. The original [Apache-2.0 license](../LICENSE), upstream identity and credits remain. The fork is [nimiplatform/next-ai-draw-io](https://github.com/nimiplatform/next-ai-draw-io) (default branch `nimi`, `app_id: io.github.nimiplatform.next-ai-draw-io`, `public_slug: next-ai-draw-io`).
+
+## Desktop development sync to upstream v0.5.2 — 2026-12-02
+
+The fork incorporates upstream changes from `9534a668` to the November 28 release `75f0df30`. The Desktop editor includes the PDF text extraction compatibility fix. The independent MCP server updates its HTTP dependency and its preview token comparison. The DSH plugin can open the live canvas in its sidebar. The App keeps its existing release version and Apache-2.0 license.
+
+Desktop obtains the model and protected inference session from Nimi. The upstream Bedrock-specific resizing rule depends on a server model identifier and an estimated image byte limit. The public Nimi selection does not supply that limit, so the App sends the original image through the existing adapter. The upstream server configuration endpoint remains outside this fork.
 
 ## 0.4.24 upstream 0.5.1 sync, public 0.24 packages, and hosted Web candidate — 2026-11-21
 
