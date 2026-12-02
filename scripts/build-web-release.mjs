@@ -54,6 +54,7 @@ for (const [key, expected] of Object.entries({
 }
 
 const webConfig = {
+    credentialMode: "same-origin-cookie",
     appId,
     clientId,
     realmEnvironmentId,

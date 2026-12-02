@@ -1,10 +1,9 @@
 "use client"
 
-import { ModelConfigAIConfigSurface } from "@nimiplatform/kit/features/model-config/ui"
-import { asNimiError, type NimiAIConfigSnapshot } from "@nimiplatform/sdk"
+import { AppModelConfigSurface } from "@nimiplatform/kit/features/model-config/ui"
 import { Sparkles } from "lucide-react"
 import { usePathname } from "next/navigation"
-import { useCallback, useEffect, useState } from "react"
+import { useMemo, useSyncExternalStore } from "react"
 import { SettingsHeader } from "@/components/settings/settings-header"
 import {
     Dialog,
@@ -14,62 +13,10 @@ import {
 } from "@/components/ui/dialog"
 import { useDictionary } from "@/hooks/use-dictionary"
 import {
-    currentNimiSessionSignal,
-    getNimiClient,
-    isNimiRuntimeConnected,
+    availableNimiScope,
+    subscribeNimiScope,
     toSdkInput,
 } from "@/lib/nimi/client"
-
-const modelRefreshListeners = new Set<() => void>()
-function notifyModelChanged() {
-    for (const listener of modelRefreshListeners) listener()
-}
-
-function summarizeEffectiveSelection(
-    snapshot: NimiAIConfigSnapshot | null,
-): string | null {
-    if (!snapshot) return null
-    const selection = (
-        snapshot.effectiveSelections as Record<string, any> | undefined
-    )?.["text.generate"]
-    if (!selection) return null
-    const label =
-        selection.displayName ||
-        selection.modelLabel ||
-        selection.modelId ||
-        selection.model ||
-        selection.profileName
-    if (typeof label === "string" && label.trim()) {
-        return label.trim()
-    }
-    return null
-}
-
-export function useNimiActiveModelLabel(fallback: string): string {
-    const [label, setLabel] = useState<string | null>(null)
-    const load = useCallback(async () => {
-        if (!isNimiRuntimeConnected()) return
-        const signal = currentNimiSessionSignal()
-        try {
-            const snapshot = await getNimiClient().aiConfig.get()
-            signal.throwIfAborted()
-            setLabel(summarizeEffectiveSelection(snapshot))
-        } catch {
-            // Leave fallback label when AIConfig is not yet configured
-        }
-    }, [])
-
-    useEffect(() => {
-        void load()
-        const onChange = () => void load()
-        modelRefreshListeners.add(onChange)
-        return () => {
-            modelRefreshListeners.delete(onChange)
-        }
-    }, [load])
-
-    return label || fallback
-}
 
 export function NimiModelPill({
     onClick,
@@ -79,7 +26,7 @@ export function NimiModelPill({
     disabled?: boolean
 }) {
     const dict = useDictionary()
-    const label = useNimiActiveModelLabel(dict.nimi.models)
+    const label = dict.nimi.models
     return (
         <button
             type="button"
@@ -101,82 +48,48 @@ export function NimiModelConfigSurface({
     active?: boolean
 }) {
     const pathname = usePathname()
-    const [snapshot, setSnapshot] = useState<NimiAIConfigSnapshot | null>(null)
-    const [error, setError] = useState<string | null>(null)
-    const [loading, setLoading] = useState(false)
-
-    const refresh = useCallback(async () => {
-        if (!isNimiRuntimeConnected()) return
-        const signal = currentNimiSessionSignal()
-        setLoading(true)
-        setError(null)
-        try {
-            const result = await getNimiClient().aiConfig.get()
-            signal.throwIfAborted()
-            setSnapshot(result)
-            notifyModelChanged()
-        } catch (err) {
-            if (!signal.aborted) {
-                setError(err instanceof Error ? err.message : String(err))
-            }
-        } finally {
-            setLoading(false)
+    const scope = useSyncExternalStore(
+        subscribeNimiScope,
+        availableNimiScope,
+        () => null,
+    )
+    const editorScope = useMemo(() => {
+        if (!scope) return null
+        const config = scope.client.aiConfig
+        // The isolated drawing document passes SDK request objects into its host realm.
+        return {
+            ...scope,
+            client: {
+                ...scope.client,
+                aiConfig: {
+                    ...config,
+                    get: (input?: Parameters<typeof config.get>[0]) =>
+                        config.get(input ? toSdkInput(input) : undefined),
+                    listOptions: (
+                        input: Parameters<typeof config.listOptions>[0],
+                    ) => config.listOptions(toSdkInput(input)),
+                    overwrite: (
+                        input: Parameters<typeof config.overwrite>[0],
+                    ) => config.overwrite(toSdkInput(input)),
+                },
+            },
         }
-    }, [])
-
-    useEffect(() => {
-        if (active) void refresh()
-    }, [active, refresh])
-
+    }, [scope])
+    if (!active) return null
+    if (!editorScope)
+        return (
+            <p role="status">
+                {pathname.startsWith("/zh")
+                    ? "连接 Nimi 后可选择模型。"
+                    : "Connect to Nimi to choose a model."}
+            </p>
+        )
     return (
-        <ModelConfigAIConfigSurface
-            context={{
-                owner: "app-ai-config",
-                appId: "io.github.nimiplatform.next-ai-draw-io",
-            }}
+        <AppModelConfigSurface
+            scope={editorScope}
+            appId="io.github.nimiplatform.next-ai-draw-io"
             capabilityContracts={["text.generate"]}
             language={pathname.split("/")[1]}
-            initialCapabilityContract="text.generate"
-            capabilities={
-                snapshot?.config
-                    ? snapshot.config.capabilities
-                    : snapshot
-                      ? null
-                      : undefined
-            }
-            revision={snapshot?.revision}
-            effectiveSelections={snapshot?.effectiveSelections}
-            listOptions={async (query) => {
-                try {
-                    return await getNimiClient().aiConfig.listOptions(
-                        toSdkInput(query),
-                    )
-                } catch (err) {
-                    const detail = asNimiError(err)
-                    setError(`${detail.message} (${detail.reasonCode})`)
-                    console.error("Nimi model options failed", {
-                        kind: query.kind,
-                        reasonCode: detail.reasonCode,
-                        message: detail.message,
-                        actionHint: detail.actionHint,
-                    })
-                    throw err
-                }
-            }}
-            loading={loading}
-            loadError={error}
-            onRetry={() => {
-                void refresh()
-            }}
-            onOverwrite={async (input) => {
-                const signal = currentNimiSessionSignal()
-                const result = await getNimiClient().aiConfig.overwrite(
-                    toSdkInput(input),
-                )
-                signal.throwIfAborted()
-                await refresh()
-                return result
-            }}
         />
     )
 }

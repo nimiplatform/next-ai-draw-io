@@ -634,3 +634,24 @@ describe("a line written with waypoints and no ends", () => {
         expect(out.xml).toMatch(/<mxCell id="5"[^>]*vertex="1"/)
     })
 })
+
+it("retains editable shapes when a complete model omitted its root wrapper", () => {
+    const result = prepareNewDiagram(
+        '<mxGraphModel><mxCell id="a" value="Roast" x="40" y="60" width="120" height="60"/><mxCell id="b" value="Brew" x="210" y="60" width="120" height="60"/><mxCell id="link" edge="1" source="a" target="b"/></mxGraphModel>',
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const doc = new DOMParser().parseFromString(result.xml, "text/xml")
+    expect(doc.querySelectorAll('root > mxCell[vertex="1"]')).toHaveLength(2)
+    expect(
+        doc.querySelector('root > mxCell[source="a"][target="b"]'),
+    ).toBeTruthy()
+})
+
+it("rejects a missing page root when its direct children are ambiguous", () => {
+    const out = prepareNewDiagram(
+        '<mxGraphModel><mxCell id="a" value="A" x="0" y="0" width="100" height="40"/><unexpected/></mxGraphModel>',
+    )
+    expect(out.ok).toBe(false)
+    expect(prepareNewDiagram("<mxGraphModel/>").ok).toBe(false)
+})

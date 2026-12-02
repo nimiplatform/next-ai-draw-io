@@ -48,7 +48,7 @@ function childRealm(scope: unknown) {
     )
     vm.runInContext(source, context)
     vm.runInContext(
-        "var app = module.exports; app.bindNimiDocument(scope, 'identity-one', parentClone)",
+        "var app = module.exports; app.bindNimiDocument(() => scope, 'identity-one', parentClone)",
         context,
     )
     return context
@@ -121,7 +121,7 @@ it("converts cross-document requests through the installed Vercel adapter and SD
     expect(calls).toHaveLength(1)
     expect(() =>
         vm.runInContext(
-            "app.bindNimiDocument({...scope,signal:new AbortController().signal,viewKey:'two'},'identity-two',parentClone)",
+            "app.bindNimiDocument(()=>({...scope,signal:new AbortController().signal,viewKey:'two'}),'identity-two',parentClone)",
             child,
         ),
     ).toThrow("cannot change")

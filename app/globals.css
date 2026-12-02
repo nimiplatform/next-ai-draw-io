@@ -344,6 +344,15 @@
     min-height: 0;
     overflow: hidden;
 }
+.nimi-workspace-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 4px 12px;
+    font-size: 14px;
+    border-bottom: 1px solid var(--border);
+}
 .nimi-drawing-workspace {
     flex: 1;
     width: 100%;

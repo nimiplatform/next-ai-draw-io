@@ -2,7 +2,9 @@ import type { NimiAppScope } from "@nimiplatform/kit/core/app-session"
 import { bindNimiDocument } from "./client"
 
 export interface DrawingWorkspace {
-    scope: NimiAppScope
+    getScope(): NimiAppScope | null
+    subscribe(listener: () => void): () => void
+    identitySignal: AbortSignal
     identityKey: string
     android: boolean
     sdkInput<T>(input: T): T
@@ -29,13 +31,18 @@ export function attachDrawingDocument() {
         throw new Error("Open the drawing through its Nimi entry.")
     const bound = window.parent.nimiDrawingDocument?.(window)
     if (!bound) throw new Error("The original drawing connection has ended.")
-    bindNimiDocument(bound.scope, bound.identityKey, bound.sdkInput)
+    bindNimiDocument(
+        bound.getScope,
+        bound.identityKey,
+        bound.sdkInput,
+        bound.subscribe,
+    )
     workspace = bound
     return bound
 }
 
 export function currentDrawingWorkspace() {
-    workspace?.scope.signal.throwIfAborted()
+    workspace?.identitySignal.throwIfAborted()
     return workspace
 }
 const draftKey = (key: string) =>
@@ -44,7 +51,7 @@ export function readDrawingDraft<T>(key: string): T | undefined {
     return currentDrawingWorkspace()?.readDraft(draftKey(key)) as T | undefined
 }
 export function writeDrawingDraft(key: string, value: unknown) {
-    if (!workspace || workspace.scope.signal.aborted) return
+    if (!workspace || workspace.identitySignal.aborted) return
     workspace.writeDraft(draftKey(key), value)
 }
 
@@ -67,7 +74,7 @@ export function watchDrawingFileInputs(bound: DrawingWorkspace) {
                 return
             event.preventDefault()
             event.stopImmediatePropagation()
-            bound.scope.signal.throwIfAborted()
+            bound.identitySignal.throwIfAborted()
             bound.chooseFiles(input, input.dataset.nimiFileKind || kind)
         }
         doc.addEventListener("click", click, true)

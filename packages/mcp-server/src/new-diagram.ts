@@ -181,7 +181,29 @@ function takeStyleDefinitions(input: string): {
  * they are, whatever their ids (rootAndLayersOf).
  */
 function addMissingRootCells(xml: string): string {
-    return xml.replace(
+    // Some generators put the cells directly inside mxGraphModel. draw.io
+    // ignores these cells, even though the XML document is well formed.
+    const models = xml.replace(
+        /(<mxGraphModel\b[^>]*>)(\s*<(?:mxCell|object|UserObject)\b[\s\S]*?)(<\/mxGraphModel>)/g,
+        (model, open: string, cells: string, close: string) => {
+            const element = new DOMParser().parseFromString(
+                model,
+                "text/xml",
+            ).documentElement
+            if (
+                element.tagName !== "mxGraphModel" ||
+                Array.from(element.children).some(
+                    (child) =>
+                        !["mxCell", "object", "UserObject"].includes(
+                            child.tagName,
+                        ),
+                )
+            )
+                return model
+            return open + "<root>" + cells + "</root>" + close
+        },
+    )
+    return models.replace(
         /<root\s*>([\s\S]*?)<\/root>/g,
         (page, cells: string) => {
             if (!/<mxCell\b/.test(cells)) return page
@@ -260,6 +282,19 @@ export function prepareNewModel(input: string, type?: string): NewDiagram {
     // Every page's cells, as they now stand (several pages name theirs)
     const doc = new DOMParser().parseFromString(xml, "text/xml")
     const roots = Array.from(doc.querySelectorAll("root"))
+    if (
+        Array.from(doc.querySelectorAll("mxGraphModel")).some(
+            (model) =>
+                !Array.from(model.children).some(
+                    (child) => child.tagName === "root",
+                ),
+        )
+    ) {
+        return {
+            ok: false,
+            error: "The drawing has no editable shapes or connectors. Send the mxCell elements inside the page root.",
+        }
+    }
     const repairs: string[] = []
     const notes: string[] = []
     const laid: string[] = []

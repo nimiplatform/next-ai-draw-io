@@ -177,7 +177,12 @@ function GeneralTab() {
             const params = new URLSearchParams(search.toString())
             if (sessionId) params.set("session", sessionId)
             const query = params.toString() ? `?${params.toString()}` : ""
-            router.replace(`${nextPath}${query}`)
+            useUiStore.getState().setSettingsOpen(false)
+            // The signed-in Web editor owns a separate document. Replacing it
+            // also releases modal focus and pointer capture in the old locale.
+            if (window.parent !== window)
+                window.location.replace(`${nextPath}${query}`)
+            else router.replace(`${nextPath}${query}`)
         })
 
     return (

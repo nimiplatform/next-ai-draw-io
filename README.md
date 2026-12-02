@@ -1,3 +1,9 @@
+## Local Web development
+
+From this checkout, run `pnpm install --frozen-lockfile` and `pnpm exec nimi-app dev --platform web` with signed-in Nimi Home and Developer Mode enabled. Open the project URL printed by the CLI. The Next renderer uses the App Tools local coordination middleware and connects to Runtime through the browser’s WebRTC session. The checkout references the shared local candidate archives listed in `pnpm-workspace.yaml`.
+
+For the static Hosted Web bundle use `pnpm run build:web:release`. The release uses its own production origin and same-origin cookie configuration. The English and Chinese storefront is declared in `nimi.app.yaml`.
+
 ## Upstream 0.5.1 sync, public Nimi 0.24 upgrade, and local PC / Web candidates — 2026-11-21
 
 Candidate **0.4.24** merges upstream [DayuanJiang/next-ai-draw-io](https://github.com/DayuanJiang/next-ai-draw-io) `main` (`0.5.1`, commit `9534a668e3bd53f9c08aa5b8d2d77f409ccd09d4`, 219 commits since common ancestor `027cd88c9088ad5b2d6deff4641dc47ded06afd2`) into fork working baseline `48bb8b5d130a15b257555c2873247560d66fe4e5`, preserving upstream Git ancestry, existing local work, and Apache-2.0 attribution (`LICENSE` SHA-256 `edcc537d7b303d03624347d5047c36772bcc1828e1ae0208096cc94cc58de95e`).

@@ -41,9 +41,7 @@ const PANEL_GAP = 12
 function useIsMobile() {
     const [isMobile, setIsMobile] = useState(false)
     useEffect(() => {
-        const query = window.matchMedia(
-            `(max-width: ${MOBILE_BREAKPOINT - 1}px)`,
-        )
+        const query = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`)
         const update = () => setIsMobile(query.matches)
         update()
         query.addEventListener("change", update)

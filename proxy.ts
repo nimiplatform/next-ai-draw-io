@@ -53,6 +53,9 @@ function isLanguageTag(language: string): boolean {
 export function proxy(request: NextRequest) {
     const pathname = request.nextUrl.pathname
 
+    // The 1B OAuth callback is registered at the exact root URL.
+    if (pathname === "/" && process.env.NIMI_WEB_LOCAL_DEV === "1") return
+
     if (pathname.startsWith("/api/")) {
         // With ORIGIN_SECRET set, API calls must come through the CDN that
         // adds this header. A call straight to the origin could fake the

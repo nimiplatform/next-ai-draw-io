@@ -18,7 +18,9 @@ const releasePrefix = staticExport ? `/_releases/${releaseVersion}` : ""
 
 const web =
     carrier === "web" && !staticExport
-        ? readWebDevelopment(parse(readFileSync("nimi.app.yaml", "utf8")))
+        ? process.env.NIMI_WEB_LOCAL_DEV === "1"
+            ? { config: JSON.parse(process.env.NIMI_DRAWIO_LOCAL_CONFIG!) }
+            : readWebDevelopment(parse(readFileSync("nimi.app.yaml", "utf8")))
         : null
 
 const webConfigJson = staticExport
@@ -28,6 +30,7 @@ const webConfigJson = staticExport
       : ""
 
 const nextConfig: NextConfig = {
+    devIndicators: false,
     output: staticExport
         ? "export"
         : web && process.env.NIMI_DRAWIO_OPTIMIZED_WEB === "1"

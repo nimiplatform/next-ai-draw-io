@@ -4,23 +4,25 @@ import type {
 } from "@nimiplatform/kit/core/app-session"
 
 let activeSession: NimiAppSession | undefined
-let documentScope: NimiAppScope | undefined
+let documentScope: (() => NimiAppScope | null) | undefined
+let subscribeDocument: NimiAppSession["subscribe"] | undefined
 let documentIdentity: string | undefined
 let documentWasBound = false
 let inputToClientRealm: <T>(input: T) => T = (input) => input
 
 /** A remote business document can capture exactly one public scope in its lifetime. */
 export function bindNimiDocument(
-    scope: NimiAppScope,
+    scope: () => NimiAppScope | null,
     identityKey: string,
     sdkInput: <T>(input: T) => T,
+    subscribe: NimiAppSession["subscribe"],
 ) {
     if (
         documentWasBound &&
         (documentScope !== scope || documentIdentity !== identityKey)
     )
         throw new Error("A drawing document cannot change its Nimi scope.")
-    scope.signal.throwIfAborted()
+    subscribeDocument = subscribe
     documentWasBound = true
     documentScope = scope
     documentIdentity = identityKey
@@ -81,14 +83,9 @@ export function bindNimiSession(session: NimiAppSession) {
 }
 
 export function currentNimiScope(): NimiAppScope {
-    if (documentScope) {
-        documentScope.signal.throwIfAborted()
-        return documentScope
-    }
-    const snapshot = activeSession?.getSnapshot()
-    if (snapshot?.runtime.status !== "connected")
-        throw new Error("Nimi Runtime is not connected.")
-    return snapshot.runtime.scope
+    const scope = availableNimiScope()
+    if (!scope) throw new Error("Nimi Runtime is not connected.")
+    return scope
 }
 
 export function getNimiClient(): NimiAppScope["client"] {
@@ -101,7 +98,6 @@ export function currentNimiSessionSignal(): AbortSignal {
 
 export function currentNimiIdentityKey(): string {
     if (documentIdentity) {
-        currentNimiScope()
         return documentIdentity
     }
     const identity = activeSession?.getSnapshot().identity
@@ -110,7 +106,19 @@ export function currentNimiIdentityKey(): string {
     return identity.viewKey
 }
 
+export function availableNimiScope(): NimiAppScope | null {
+    if (documentScope) return documentScope()
+    const runtime = activeSession?.getSnapshot().runtime
+    return runtime?.status === "connected" ? runtime.scope : null
+}
+
+export function subscribeNimiScope(listener: () => void) {
+    return (
+        (subscribeDocument ?? activeSession?.subscribe)?.(listener) ??
+        (() => {})
+    )
+}
+
 export function isNimiRuntimeConnected(): boolean {
-    if (documentScope) return !documentScope.signal.aborted
-    return activeSession?.getSnapshot().runtime.status === "connected"
+    return !!availableNimiScope()
 }

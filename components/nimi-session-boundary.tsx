@@ -74,7 +74,7 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
                 unbind = bindNimiSession(value)
                 setAndroid(Capacitor.getPlatform() === "android")
                 setSession(value)
-                void value.start()
+                return value.start()
             })
             .catch((cause) => {
                 if (!stopped)
@@ -109,7 +109,7 @@ export function NimiSessionBoundary({ children }: { children: ReactNode }) {
     return (
         <NimiAppSessionProvider session={session}>
             <div className="nimi-drawing-session">
-                {remote && (
+                {remote && android && (
                     <header className="nimi-drawing-account">
                         <NimiAccountControl language={language} hideSignedOut />
                     </header>

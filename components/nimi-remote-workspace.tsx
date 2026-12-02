@@ -2,6 +2,7 @@
 
 import {
     NimiAppAccessGate,
+    NimiConnectionTrigger,
     useNimiAppSession,
 } from "@nimiplatform/kit/auth/app"
 import type { NimiAppScope } from "@nimiplatform/kit/core/app-session"
@@ -65,7 +66,7 @@ function RouteObserver({ workspace }: { workspace: DrawingWorkspace }) {
     const path = usePathname()
     const query = useSearchParams()
     useEffect(() => {
-        if (!workspace.scope.signal.aborted)
+        if (!workspace.identitySignal.aborted)
             workspace.rememberRoute(documentRoute())
     }, [path, query, workspace])
     return null
@@ -106,6 +107,7 @@ type WorkspaceOwner = {
         kind: string,
         scope: NimiAppScope,
     ): void
+    setLanguage(language: "en" | "zh"): void
     setStatus(message: string): void
 }
 
@@ -115,11 +117,12 @@ function WorkspaceFrame({
     owner,
     android,
 }: {
-    scope: NimiAppScope
+    scope: NimiAppScope | null
     identity: Identity
     owner: WorkspaceOwner
     android: boolean
 }) {
+    const { session } = useNimiAppSession()
     const frame = useRef<HTMLIFrameElement>(null)
     const [src] = useState(() => {
         const url = new URL(owner.route.current, location.origin)
@@ -129,7 +132,7 @@ function WorkspaceFrame({
     useLayoutEffect(() => {
         const guard = () => {
             identity.signal.throwIfAborted()
-            scope.signal.throwIfAborted()
+            if (android) scope!.signal.throwIfAborted()
         }
         const bind = (source: Window): DrawingWorkspace => {
             guard()
@@ -139,7 +142,18 @@ function WorkspaceFrame({
             )
                 throw new Error("Unknown drawing document.")
             return {
-                scope,
+                getScope: () => {
+                    if (identity.signal.aborted) return null
+                    if (android) return scope
+                    const current = session.getSnapshot()
+                    return current.identity.status === "signed-in" &&
+                        current.identity.viewKey === identity.viewKey &&
+                        current.runtime.status === "connected"
+                        ? current.runtime.scope
+                        : null
+                },
+                subscribe: (listener) => session.subscribe(listener),
+                identitySignal: identity.signal,
                 identityKey: identity.viewKey,
                 android,
                 sdkInput: <T,>(input: T): T => {
@@ -157,6 +171,9 @@ function WorkspaceFrame({
                     )
                         throw new Error("Invalid drawing route.")
                     url.searchParams.delete("nimi-document")
+                    owner.setLanguage(
+                        url.pathname.startsWith("/zh") ? "zh" : "en",
+                    )
                     owner.route.current = `${url.pathname}${url.search}`
                 },
                 readDraft(key) {
@@ -169,7 +186,7 @@ function WorkspaceFrame({
                 },
                 chooseFiles(input, kind) {
                     guard()
-                    owner.chooseFiles(input, kind, scope)
+                    owner.chooseFiles(input, kind, scope!)
                 },
                 async saveFile(blob, name) {
                     guard()
@@ -221,7 +238,7 @@ function WorkspaceFrame({
             if (window.nimiDrawingDocument === bind)
                 delete window.nimiDrawingDocument
         }
-    }, [scope, identity, owner, android])
+    }, [scope, identity, owner, android, session])
     return (
         <iframe
             ref={frame}
@@ -242,6 +259,7 @@ function IdentityWorkspace({
     language: "zh" | "en"
 }) {
     useNimiAppSession()
+    const [documentLanguage, setLanguage] = useState(language)
     const chooser = useRef<HTMLInputElement>(null)
     const destination = useRef<FileTarget | undefined>(undefined)
     const choosingKind = useRef("")
@@ -255,6 +273,7 @@ function IdentityWorkspace({
     const [owner] = useState<WorkspaceOwner>(() => ({
         route,
         drafts: drafts.current,
+        setLanguage,
         setStatus,
         chooseFiles(input, kind, scope) {
             identity.signal.throwIfAborted()
@@ -350,23 +369,60 @@ function IdentityWorkspace({
                     </button>
                 </div>
             )}
-            <NimiAppAccessGate
-                title="Next AI Draw.io"
-                language={language}
-                externalAccountControl
-            >
-                {(scope) => (
-                    <WorkspaceFrame
-                        key={scope.viewKey}
-                        scope={scope}
-                        identity={identity}
-                        owner={owner}
-                        android={android}
-                    />
-                )}
-            </NimiAppAccessGate>
+            {android ? (
+                <NimiAppAccessGate
+                    title="Next AI Draw.io"
+                    language={language}
+                    externalAccountControl
+                >
+                    {(scope) => (
+                        <WorkspaceFrame
+                            key={scope.viewKey}
+                            scope={scope}
+                            identity={identity}
+                            owner={owner}
+                            android={android}
+                        />
+                    )}
+                </NimiAppAccessGate>
+            ) : (
+                <>
+                    <header className="nimi-workspace-bar">
+                        <strong>Next AI Draw.io</strong>
+                        <NimiConnectionTrigger language={documentLanguage} />
+                    </header>
+                    <NimiAppAccessGate
+                        title="Next AI Draw.io"
+                        externalAccountControl
+                        retainWebView
+                        webApp={drawingPresentation(language)}
+                        language={language}
+                    >
+                        {(view) => (
+                            <WorkspaceFrame
+                                key={view.viewKey}
+                                scope={view.scope}
+                                identity={identity}
+                                owner={owner}
+                                android={false}
+                            />
+                        )}
+                    </NimiAppAccessGate>
+                </>
+            )}
         </>
     )
+}
+
+function drawingPresentation(language: "en" | "zh") {
+    return {
+        iconUrl: "/favicon-512x512.png",
+        introductionUrl: "/apps/next-ai-draw-io",
+        description:
+            language === "zh"
+                ? "描述流程或上传文档，生成、编辑和导出流程图。"
+                : "Describe a process or attach a document, then edit and export the resulting diagram.",
+    }
 }
 
 export function RemoteDrawingWorkspace({
@@ -382,7 +438,8 @@ export function RemoteDrawingWorkspace({
             <NimiAppAccessGate
                 title="Next AI Draw.io"
                 language={language}
-                externalAccountControl
+                retainWebView
+                webApp={drawingPresentation(language)}
             >
                 {() => null}
             </NimiAppAccessGate>

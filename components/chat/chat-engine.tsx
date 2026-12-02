@@ -584,7 +584,7 @@ export function ChatEngineProvider({
         () =>
             new DefaultChatTransport<ChatUIMessage>({
                 api: getApiEndpoint("/api/chat"),
-                fetch: isNimiRuntimeConnected() ? nimiAIFetch : undefined,
+                fetch: nimiAIFetch,
                 prepareSendMessagesRequest: ({
                     id,
                     messages,
