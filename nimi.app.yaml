@@ -1,9 +1,38 @@
+schema_version: 2
 app_id: io.github.nimiplatform.next-ai-draw-io
 public_slug: next-ai-draw-io
-display_name: Next AI Draw.io
-version: 0.4.24
 profile: standalone
 manifest_role: submitted-input
+carriers:
+  - native
+  - web
+  - mobile
+locales:
+  en:
+    display_name: Next AI Draw.io
+    summary: Turn a workflow or document into an editable flowchart. Rework individual shapes, compare versions and export the result.
+  zh:
+    display_name: Next AI Draw.io
+    summary: 把流程描述或文档变成可编辑的流程图，调整单个图形、比较版本并导出。
+surface_tone: auto
+access_mode: auth-required
+build:
+  output_dir: dist/nimi-web/static
+  build_command: pnpm run build:electron:production
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      build_command: pnpm run build:electron:windows
+      payload_path: dist-electron-package/next-ai-draw-io-shell-win32-x64
+      runtime_entry: payload/next-ai-draw-io-shell.exe
+    macos-aarch64:
+      build_command: pnpm run build:electron:macos
+      payload_path: dist-electron-package/next-ai-draw-io-shell-darwin-arm64
+      runtime_entry: payload/next-ai-draw-io-shell.app/Contents/MacOS/next-ai-draw-io-shell
+    web:
+      build_command: pnpm run build:web:release
+      payload_path: dist/nimi-web/static
+      runtime_entry: payload/index.html
 local_development:
   mobile:
     command: pnpm run dev:android
@@ -25,9 +54,11 @@ local_development:
       client_id: io.github.nimiplatform.next-ai-draw-io.web.dev
 app_access:
   - runtime.consume
-capability_contract_refs:
-  - text.generate
-required_standardized_feature_refs: []
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Diagram Model
+    required: true
 safety_profile:
   intended_audience: general
   content_descriptors: []
@@ -64,7 +95,6 @@ storage_policy:
       purpose: Drawing and template exports delivered through Desktop system file dialogs or explicit browser downloads
       expected_size_band: Up to 25 MB per drawing export
 metadata:
-  summary: Create and edit draw.io diagrams with natural language, images and documents, then restore history or export your work.
   icon: resources/storefront-icon.png
   release_notes: docs/nimi-release-notes.md
   author: DayuanJiang and Next AI Draw.io contributors; Nimi adaptation contributors
@@ -84,9 +114,7 @@ metadata:
       surface_tone: light
     locales:
       en:
-        display_name: Next AI Draw.io
         tagline: Draw a workflow from a description
-        summary: Turn a workflow or document into an editable flowchart. Rework individual shapes, compare versions and export the result.
         highlights:
           - id: draw
             title: Natural-Language Diagramming
@@ -101,9 +129,7 @@ metadata:
             title: Nimi AI Routing & Managed Storage
             description: Choose local or cloud tool-calling models in Nimi AI, store chats and templates in Nimi storage, and export drawio, PNG, or SVG files.
       zh:
-        display_name: Next AI Draw.io
         tagline: 把一段描述画成流程图
-        summary: 把流程描述或文档变成可编辑的流程图，调整单个图形、比较版本并导出。
         highlights:
           - id: draw
             title: 自然语言生成与精准局部修改
