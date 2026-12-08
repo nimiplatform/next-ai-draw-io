@@ -52,7 +52,10 @@ const stamp = new Date()
     .replace(/\.\d+Z$/, "Z")
 const directory = path.join(root, ".nimi/local/android-candidates", stamp)
 await mkdir(directory, { recursive: true })
-const filename = `drawio-${manifest.version}-android-local.apk`
+const packageJson = JSON.parse(
+    await readFile(path.join(root, "package.json"), "utf8"),
+)
+const filename = `drawio-${packageJson.version}-android-local.apk`
 await copyFile(
     path.join(root, "android/app/build/outputs/apk/debug/app-debug.apk"),
     path.join(directory, filename),

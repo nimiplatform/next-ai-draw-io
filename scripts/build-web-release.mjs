@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
     cp,
     mkdir,
@@ -11,71 +12,39 @@ import {
 } from "node:fs/promises"
 import { createRequire } from "node:module"
 import path from "node:path"
-import { packHostedWeb } from "@nimiplatform/app-tools/web/release"
-import { parse as parseYaml } from "yaml"
+import {
+    hostedWebViteConfig,
+    packHostedWeb,
+} from "@nimiplatform/app-tools/web/release"
 
 const appRoot = process.cwd()
 const requireFromApp = createRequire(path.join(appRoot, "package.json"))
 
-const versionPattern =
-    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
-
-const manifest = parseYaml(
-    await readFile(path.join(appRoot, "nimi.app.yaml"), "utf8"),
+const manifestSource = await readFile(
+    path.join(appRoot, "nimi.app.yaml"),
+    "utf8",
 )
-const appId = manifest.app_id
-const slug = manifest.public_slug
-if (!appId || !slug) {
-    throw new Error(
-        "Declare app_id and public_slug in nimi.app.yaml before building a hosted Web release.",
-    )
-}
-const version = process.env.NIMI_WEB_VERSION ?? manifest.version
-if (typeof version !== "string" || !versionPattern.test(version)) {
-    throw new Error(`Invalid Web release version: ${String(version)}`)
-}
-
-const clientId = process.env.NIMI_WEB_CLIENT_ID ?? `${appId}.web`
-const origin = `https://${slug}.nimi.xyz`
-const redirectUri = `${origin}/`
-const officialWebBaseUrl = "https://nimi.ai"
-const realmEnvironmentId = "production"
-
-for (const [key, expected] of Object.entries({
-    NIMI_WEB_ORIGIN: origin,
-    NIMI_WEB_CLIENT_ID: clientId,
-    NIMI_WEB_REDIRECT_URI: redirectUri,
-    NIMI_WEB_REALM_ENVIRONMENT_ID: realmEnvironmentId,
-    NIMI_WEB_OFFICIAL_WEB_URL: officialWebBaseUrl,
-})) {
-    if (process.env[key] !== undefined && process.env[key] !== expected) {
-        throw new Error(`${key} conflicts with hosted Web identity.`)
-    }
-}
-
-const webConfig = {
-    credentialMode: "same-origin-cookie",
-    appId,
-    clientId,
-    realmEnvironmentId,
-    officialWebBaseUrl,
-    realmBaseUrl: origin,
-    redirectUri,
-}
-
-const bundleInfo = {
-    format: "nimi.web-bundle/v1",
-    app_id: appId,
-    slug,
-    version,
-    client_id: clientId,
-    origin,
-    redirect_uri: redirectUri,
-    official_web_url: officialWebBaseUrl,
-    realm_environment_id: realmEnvironmentId,
-    entry: "index.html",
-    app_access: manifest.app_access,
-    capability_contract_refs: manifest.capability_contract_refs ?? [],
+const packageJson = JSON.parse(
+    await readFile(path.join(appRoot, "package.json"), "utf8"),
+)
+const version = process.env.NIMI_WEB_VERSION ?? packageJson.version
+const hostedConfig = hostedWebViteConfig(
+    manifestSource,
+    process.env,
+    "same-origin-cookie",
+    { root: appRoot, version },
+)
+const webConfig = JSON.parse(hostedConfig.define.__NIMI_APP_WEB_CONFIG__)
+let bundleInfoJson = ""
+hostedConfig.plugins[0].generateBundle.call({
+    emitFile(file) {
+        if (file.fileName === "nimi-web-bundle.json") {
+            bundleInfoJson = file.source
+        }
+    },
+})
+if (!bundleInfoJson) {
+    throw new Error("Hosted Web release did not emit nimi-web-bundle.json.")
 }
 
 const archivePath = path.resolve(
@@ -202,7 +171,12 @@ try {
                 .split(path.sep)
                 .join("/")
             if (excludedPublicRootFiles.has(rel)) return false
-            return rel !== "drawio" && !rel.startsWith("drawio/")
+            return (
+                rel !== "drawio" &&
+                !rel.startsWith("drawio/") &&
+                rel !== "scripts" &&
+                !rel.startsWith("scripts/")
+            )
         },
     })
 
@@ -303,42 +277,101 @@ try {
         await rewriteReferences(bundleDir)
     }
 
-    // Copy verified bundled draw.io editor under _releases/<version>/drawio
-    // excluding unused third-party cloud OAuth helper pages
-    const excludedDrawioHtml = new Set([
-        ".version",
-        "dropbox.html",
-        "github.html",
-        "gitlab.html",
-        "onedrive3.html",
-        "teams.html",
-    ])
+    // Copy verified bundled draw.io static assets under _releases/<version>/drawio
+    // (HTML pages must NOT live under _releases/ per hosted-web bundle policy).
     const stagedDrawioDir = path.join(releaseDir, "drawio")
     await cp(path.join(appRoot, "public", "drawio"), stagedDrawioDir, {
         recursive: true,
-        filter: (src) => !excludedDrawioHtml.has(path.basename(src)),
+        filter: (src) => {
+            const name = path.basename(src)
+            return name !== ".version" && !name.endsWith(".html")
+        },
     })
 
-    // Rewrite relative script/stylesheet URLs in staged draw.io HTML to versioned root paths
-    for (const entry of await readdir(stagedDrawioDir, {
-        withFileTypes: true,
-    })) {
-        if (!entry.isFile() || !entry.name.endsWith(".html")) continue
-        const htmlPath = path.join(stagedDrawioDir, entry.name)
-        let html = await readFile(htmlPath, "utf8")
-        const drawioPrefix = `/_releases/${version}/drawio/`
-        html = html.replace(
-            /(<script\b[^>]*\bsrc\s*=\s*["'])(?!https?:|\/|data:)([^"']+)(["'])/giu,
-            (_, pre, relUrl, post) =>
-                `${pre}${drawioPrefix}${relUrl.replace(/^\.\//, "")}${post}`,
-        )
-        html = html.replace(
-            /(<link\b[^>]*\bhref\s*=\s*["'])(?!https?:|\/|data:)([^"']+)(["'])/giu,
-            (_, pre, relUrl, post) =>
-                `${pre}${drawioPrefix}${relUrl.replace(/^\.\//, "")}${post}`,
-        )
-        await writeFile(htmlPath, html, "utf8")
+    // Stage static bootstrap scripts under _releases/<version>/scripts so HTML
+    // <script src="/_releases/<version>/scripts/*.js"> passes strict CSP & layout checks.
+    await cp(
+        path.join(appRoot, "public", "scripts"),
+        path.join(releaseDir, "scripts"),
+        { recursive: true },
+    )
+
+    // Place the draw.io HTML entry at /drawio/index.html outside _releases/,
+    // pointing its <base>, scripts, and stylesheets to /_releases/<version>/drawio/.
+    const drawioHtmlDir = path.join(bundleDir, "drawio")
+    await mkdir(drawioHtmlDir, { recursive: true })
+    const drawioPrefix = `/_releases/${version}/drawio/`
+    let drawioHtml = await readFile(
+        path.join(appRoot, "public", "drawio", "index.html"),
+        "utf8",
+    )
+    drawioHtml = drawioHtml.replace(
+        /<head>/iu,
+        `<head>\n    <base href="${drawioPrefix}">`,
+    )
+    drawioHtml = drawioHtml.replace(
+        /(<script\b[^>]*\bsrc\s*=\s*["'])(?!https?:|\/|data:)([^"']+)(["'])/giu,
+        (_, pre, relUrl, post) =>
+            `${pre}${drawioPrefix}${relUrl.replace(/^\.\//, "")}${post}`,
+    )
+    drawioHtml = drawioHtml.replace(
+        /(<link\b[^>]*\bhref\s*=\s*["'])(?!https?:|\/|data:)([^"']+)(["'])/giu,
+        (_, pre, relUrl, post) =>
+            `${pre}${drawioPrefix}${relUrl.replace(/^\.\//, "")}${post}`,
+    )
+    await writeFile(path.join(drawioHtmlDir, "index.html"), drawioHtml, "utf8")
+
+    // Externalize executable inline <script> blocks (such as Next.js RSC bootstrap
+    // `self.__next_f.push(...)` chunks) into content-addressed same-origin files under
+    // `_releases/<version>/inline/` so every HTML entry runs cleanly under the Hosted Web
+    // Worker's strict `script-src 'self' 'wasm-unsafe-eval'` CSP without `'unsafe-inline'`.
+    const inlineDir = path.join(releaseDir, "inline")
+    async function externalizeInlineScripts(dir) {
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name)
+            if (entry.isDirectory()) {
+                if (entry.name === "_releases") continue
+                await externalizeInlineScripts(full)
+                continue
+            }
+            if (!entry.isFile() || !entry.name.endsWith(".html")) continue
+            const html = await readFile(full, "utf8")
+            let changed = false
+            const rewritten = []
+            let lastIndex = 0
+            const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/giu
+            for (const match of html.matchAll(scriptRe)) {
+                const start = match.index ?? 0
+                const attrs = match[1] ?? ""
+                const body = match[2] ?? ""
+                const hasSrc = /\bsrc\s*=/iu.test(attrs)
+                const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/iu.exec(attrs)
+                const rawType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? "").trim().toLowerCase()
+                const isDataScript = rawType === "application/json" || rawType === "application/ld+json" || rawType === "importmap"
+                if (hasSrc || isDataScript || !body.trim()) {
+                    continue
+                }
+                if (/\b__next_s\b[\s\S]*?"children"\s*:/u.test(body)) {
+                    throw new Error(
+                        `Inline Next <Script> payload detected in ${full} (blocked by Hosted Web CSP script-src 'self')`,
+                    )
+                }
+                await mkdir(inlineDir, { recursive: true })
+                const digest = createHash("sha256").update(body, "utf8").digest("hex").slice(0, 16)
+                const scriptRel = `_releases/${version}/inline/${digest}.js`
+                await writeFile(path.join(bundleDir, scriptRel), body, "utf8")
+                rewritten.push(html.slice(lastIndex, start))
+                rewritten.push(`<script${attrs} src="/${scriptRel}"></script>`)
+                lastIndex = start + match[0].length
+                changed = true
+            }
+            if (changed) {
+                rewritten.push(html.slice(lastIndex))
+                await writeFile(full, rewritten.join(""), "utf8")
+            }
+        }
     }
+    await externalizeInlineScripts(bundleDir)
 
     // Remove any Next RSC .txt metadata files outside _releases if desired? Keep static HTML & public assets clean;
     // ensure no stray root .js/.css/.wasm exists outside _releases/<version>/
@@ -370,7 +403,7 @@ try {
 
     await writeFile(
         path.join(bundleDir, "nimi-web-bundle.json"),
-        `${JSON.stringify(bundleInfo, null, 2)}\n`,
+        bundleInfoJson,
         "utf8",
     )
 
@@ -379,14 +412,28 @@ try {
         if (!rel.endsWith(".html")) continue
         const html = await readFile(full, "utf8")
         for (const match of html.matchAll(
-            /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/giu,
+            /<script\b([^>]*)>([\s\S]*?)<\/script>/giu,
         )) {
-            if (
-                !match[1].startsWith(`/_releases/${version}/`) ||
-                !entries.has(match[1].slice(1))
-            ) {
+            const attrs = match[1] ?? ""
+            const body = match[2] ?? ""
+            const srcMatch = /\bsrc\s*=\s*["']([^"']+)["']/iu.exec(attrs)
+            if (srcMatch) {
+                if (
+                    !srcMatch[1].startsWith(`/_releases/${version}/`) ||
+                    !entries.has(srcMatch[1].slice(1))
+                ) {
+                    throw new Error(
+                        `Invalid HTML script entry in ${rel}: ${srcMatch[1]}`,
+                    )
+                }
+                continue
+            }
+            const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/iu.exec(attrs)
+            const rawType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? "").trim().toLowerCase()
+            const isDataScript = rawType === "application/json" || rawType === "application/ld+json" || rawType === "importmap"
+            if (!isDataScript && body.trim()) {
                 throw new Error(
-                    `Invalid HTML script entry in ${rel}: ${match[1]}`,
+                    `Executable inline <script> remaining in ${rel} (blocked by Hosted Web CSP script-src 'self')`,
                 )
             }
         }

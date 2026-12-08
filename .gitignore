@@ -22,6 +22,7 @@ packages/*/test-results/
 # next.js
 /.next/
 /.next-web/
+/.next-mobile/
 /out/
 
 # production

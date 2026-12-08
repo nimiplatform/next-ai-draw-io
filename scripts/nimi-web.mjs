@@ -62,7 +62,10 @@ function runDeclaredWeb() {
                 ...nextServerEnvironment(Number(site.port), process.env),
                 NODE_ENV:
                     mode === "dev" && !optimized ? "development" : "production",
-                NIMI_DRAWIO_CARRIER: "web",
+                NIMI_DRAWIO_CARRIER:
+                    process.env.NIMI_DRAWIO_CARRIER === "mobile"
+                        ? "mobile"
+                        : "web",
                 NIMI_DEV_REALM: selectedRealm.name,
                 ...(optimized ? { NIMI_DRAWIO_OPTIMIZED_WEB: "1" } : {}),
                 ...(mode === "dev"
