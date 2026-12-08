@@ -99,7 +99,7 @@ it("converts cross-document requests through the installed Vercel adapter and SD
     expect(calls).toHaveLength(0)
     const result = await vm.runInContext(
         `
-        var model = app.createNimiLocalAppVercelLanguageModel({ai:app.drawingAI(scope),executionMode:'sync'});
+        var model = app.createNimiLocalAppVercelLanguageModel({ai:app.drawingAI(scope),slotId:'main',executionMode:'sync'});
         model.doGenerate({prompt:[{role:'user',content:[{type:'text',text:'Draw'},{type:'file',mediaType:'image/png',data:{type:'data',data:new Uint8Array([137,80,78,71,13,10,26,10])}}]}]})
     `,
         child,

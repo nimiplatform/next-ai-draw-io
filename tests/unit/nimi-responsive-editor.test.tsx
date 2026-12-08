@@ -21,10 +21,6 @@ vi.mock("next/navigation", () => ({
     useSearchParams: () => new URLSearchParams(),
 }))
 
-vi.mock("@nimiplatform/kit/ui", () => ({
-    applyNimiThemeAttributes: vi.fn(),
-}))
-
 vi.mock("@/hooks/use-dictionary", async () => {
     const dictionary = (await import("../../lib/i18n/dictionaries/en.json"))
         .default

@@ -3,15 +3,10 @@ import { afterEach, expect, it, vi } from "vitest"
 import { RemoteDrawingWorkspace } from "../../components/nimi-remote-workspace"
 
 const state = vi.hoisted(() => ({ snapshot: {} as any }))
-vi.mock("@nimiplatform/kit/auth/app", () => ({
-    useNimiAppSession: () => ({ snapshot: state.snapshot }),
-    NimiAppAccessGate: ({ children }: any) =>
-        state.snapshot.runtime.status === "connected" ? (
-            children(state.snapshot.runtime.scope)
-        ) : (
-            <p>Disconnected</p>
-        ),
-}))
+const mockSession = {
+    getSnapshot: () => state.snapshot,
+    subscribe: () => () => {},
+} as any
 vi.mock("next/navigation", () => ({
     usePathname: () => "/en",
     useSearchParams: () => new URLSearchParams(),
@@ -65,7 +60,14 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
         identity,
         runtime: { status: "connected", scope: oldScope },
     }
-    const view = render(<RemoteDrawingWorkspace android language="en" />)
+    const view = render(
+        <RemoteDrawingWorkspace
+            session={mockSession}
+            snapshot={state.snapshot}
+            android
+            language="en"
+        />,
+    )
     const frame = screen.getByTitle("Drawing workspace") as HTMLIFrameElement
     const oldInput = inputIn(frame)
     const oldChange = vi.fn()
@@ -75,7 +77,14 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
     if (!chooser) throw new Error("Missing system picker input")
     oldController.abort()
     state.snapshot = { identity, runtime: { status: "disconnected" } }
-    view.rerender(<RemoteDrawingWorkspace android language="en" />)
+    view.rerender(
+        <RemoteDrawingWorkspace
+            session={mockSession}
+            snapshot={state.snapshot}
+            android
+            language="en"
+        />,
+    )
     const file = new File(["selected source"], "source.txt", {
         type: "text/plain",
     })
@@ -99,7 +108,14 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
             },
         },
     }
-    view.rerender(<RemoteDrawingWorkspace android language="en" />)
+    view.rerender(
+        <RemoteDrawingWorkspace
+            session={mockSession}
+            snapshot={state.snapshot}
+            android
+            language="en"
+        />,
+    )
     const currentFrame = screen.getByTitle(
         "Drawing workspace",
     ) as HTMLIFrameElement
@@ -108,7 +124,14 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
     currentInput.addEventListener("change", changed)
     const current = workspaceFor(currentFrame)
     current.chooseFiles(currentInput, "templates")
-    view.rerender(<RemoteDrawingWorkspace android language="en" />)
+    view.rerender(
+        <RemoteDrawingWorkspace
+            session={mockSession}
+            snapshot={state.snapshot}
+            android
+            language="en"
+        />,
+    )
     expect(
         (
             screen.getByRole("button", {
@@ -117,7 +140,14 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
         ).disabled,
     ).toBe(true)
     current.chooseFiles(currentInput, "attachments")
-    view.rerender(<RemoteDrawingWorkspace android language="en" />)
+    view.rerender(
+        <RemoteDrawingWorkspace
+            session={mockSession}
+            snapshot={state.snapshot}
+            android
+            language="en"
+        />,
+    )
     fireEvent.click(screen.getByRole("button", { name: "Use selected files" }))
     expect(changed).toHaveBeenCalledTimes(1)
     expect(currentInput.files?.[0]).toBe(file)

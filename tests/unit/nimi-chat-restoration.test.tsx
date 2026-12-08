@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
     signal: new AbortController().signal,
     delay: undefined as Promise<void> | undefined,
     draft: undefined as string | undefined,
+    inputDraft: undefined as string | undefined,
     draftOwners: new Map<string, string>(),
     writeBarrier: undefined as Promise<void> | undefined,
     writeStarted: false,
@@ -65,14 +66,21 @@ vi.mock("@/lib/nimi/client", () => ({
 
 vi.mock("@/lib/nimi/remote-workspace", () => ({
     readDrawingDraft: (key: string) =>
-        key === "diagram" ? state.draft : undefined,
-    writeDrawingDraft: (key: string, value: string) => {
-        if (key === "diagram") {
+        key === "diagram"
+            ? state.draft
+            : key === "input"
+              ? state.inputDraft
+              : undefined,
+    writeDrawingDraft: (key: string, value: string | undefined) => {
+        if (key === "diagram" && typeof value === "string") {
             state.draftOwners.set(
                 new URLSearchParams(window.location.search).get("session") ||
                     "new",
                 value,
             )
+        }
+        if (key === "input") {
+            state.inputDraft = value
         }
     },
     currentDrawingWorkspace: () => undefined,
@@ -131,7 +139,9 @@ beforeEach(() => {
     state.listeners.clear()
     state.delay = undefined
     state.draft = undefined
+    state.inputDraft = undefined
     state.draftOwners.clear()
+    sessionStorage.clear()
     state.writeBarrier = undefined
     state.writeStarted = false
     state.writeFailure = undefined
@@ -194,6 +204,11 @@ function EngineHarness() {
             <output data-testid="messages">
                 {JSON.stringify(engine.messages)}
             </output>
+            <input
+                aria-label="Prompt"
+                value={engine.input}
+                onChange={(event) => engine.setInput(event.target.value)}
+            />
         </div>
     )
 }
@@ -498,4 +513,46 @@ it("clears the saved route when starting a separate empty conversation", async (
     expect(state.docs.get("original").messages).toHaveLength(2)
     expect(state.draftOwners.get("original")).toContain('value="Original"')
     expect(state.draftOwners.get("new")).not.toContain('value="Original"')
+})
+
+it("does not leak Account A's unsent prompt across an account-switch reload while preserving ?prompt= handoff", async () => {
+    // Seed a stale legacy sessionStorage entry under restarted viewKey identity-1.
+    sessionStorage.setItem(
+        "next-ai-draw-io-input:identity-1",
+        "Stale legacy secret",
+    )
+    sessionStorage.setItem("next-ai-draw-io-input", "Stale global secret")
+
+    // Account A types an unsent prompt.
+    const accountA = mount()
+    const inputA = screen.getByLabelText("Prompt") as HTMLInputElement
+    expect(inputA.value).toBe("")
+    fireEvent.change(inputA, {
+        target: { value: "Account A confidential draft" },
+    })
+    expect(inputA.value).toBe("Account A confidential draft")
+    expect(state.inputDraft).toBe("Account A confidential draft")
+    // Unsent prompt must never be persisted to sessionStorage.
+    expect(sessionStorage.getItem("next-ai-draw-io-input:test-identity")).toBe(
+        null,
+    )
+    accountA.unmount()
+
+    // Account-switch reload clears in-memory identity drafts while sessionStorage survives.
+    state.inputDraft = undefined
+    const accountB = mount()
+    const inputB = screen.getByLabelText("Prompt") as HTMLInputElement
+    expect(inputB.value).toBe("")
+    accountB.unmount()
+
+    // ?prompt= query handoff still populates the input and removes itself from the URL.
+    state.query = "prompt=Draw%20a%20sequence%20diagram"
+    const galleryView = mount()
+    await waitFor(() =>
+        expect(
+            (screen.getByLabelText("Prompt") as HTMLInputElement).value,
+        ).toBe("Draw a sequence diagram"),
+    )
+    expect(window.location.search).toBe("")
+    galleryView.unmount()
 })
