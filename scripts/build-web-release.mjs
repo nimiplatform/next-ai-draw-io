@@ -28,11 +28,14 @@ const packageJson = JSON.parse(
     await readFile(path.join(appRoot, "package.json"), "utf8"),
 )
 const version = process.env.NIMI_WEB_VERSION ?? packageJson.version
+const isLocal =
+    process.argv.includes("--local") ||
+    process.env.NIMI_WEB_LOCAL_STATIC === "1"
 const hostedConfig = hostedWebViteConfig(
     manifestSource,
     process.env,
     "same-origin-cookie",
-    { root: appRoot, version },
+    { root: appRoot, version, production: !isLocal },
 )
 const webConfig = JSON.parse(hostedConfig.define.__NIMI_APP_WEB_CONFIG__)
 let bundleInfoJson = ""
@@ -439,16 +442,20 @@ try {
         }
     }
 
-    await mkdir(path.dirname(archivePath), { recursive: true })
-    await rm(archivePath, { force: true })
-    await packHostedWeb(bundleDir, archivePath)
+    if (!isLocal) {
+        await mkdir(path.dirname(archivePath), { recursive: true })
+        await rm(archivePath, { force: true })
+        await packHostedWeb(bundleDir, archivePath)
+    }
 
     // Keep unpacked copy in dist/nimi-web/static for local static-server verification
     const unpackedOut = path.join(appRoot, "dist", "nimi-web", "static")
     await rm(unpackedOut, { recursive: true, force: true })
     await cp(bundleDir, unpackedOut, { recursive: true })
 
-    console.log(`Hosted Web release archive: ${archivePath}`)
+    if (!isLocal) {
+        console.log(`Hosted Web release archive: ${archivePath}`)
+    }
     console.log(`Unpacked static preview: ${unpackedOut}`)
 } finally {
     await rm(workRoot, { recursive: true, force: true })

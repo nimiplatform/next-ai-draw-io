@@ -8,6 +8,7 @@
         "dev:web": "nimi-app dev --platform web",
         "dev:web-renderer": "node scripts/nimi-web.mjs dev",
         "build:web": "node scripts/nimi-web.mjs build",
+        "build:web:static": "node scripts/build-web-release.mjs --local",
         "build:web:release": "node scripts/build-web-release.mjs",
         "sync:android": "cap sync android",
         "dev:android": "pnpm run sync:android && cap run android --no-sync",

@@ -30,7 +30,7 @@ build:
       payload_path: dist-electron-package/next-ai-draw-io-shell-darwin-arm64
       runtime_entry: payload/next-ai-draw-io-shell.app/Contents/MacOS/next-ai-draw-io-shell
     web:
-      build_command: pnpm run build:web:release
+      build_command: pnpm run build:web:static
       payload_path: dist/nimi-web/static
       runtime_entry: payload/index.html
 local_development:
