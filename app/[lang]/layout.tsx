@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next"
 import localFont from "next/font/local"
 import { notFound } from "next/navigation"
-import Script from "next/script"
 import { LocaleProvider } from "@/components/canvas/locale-context"
+import { NimiDevShellHead } from "@/components/nimi-dev-shell-head"
 import { NimiSessionBoundary } from "@/components/nimi-session-boundary"
 import { ProblemReports } from "@/components/problem-report"
 import { AppToaster } from "@/components/workspace/app-toaster"
 import { DictionaryProvider } from "@/hooks/use-dictionary"
+import { getAssetUrl } from "@/lib/base-path"
 import type { Locale } from "@/lib/i18n/config"
 import { i18n } from "@/lib/i18n/config"
 import { getDictionary, hasLocale } from "@/lib/i18n/dictionaries"
@@ -18,7 +19,6 @@ import {
     OG_LOCALE,
     SITE_URL,
 } from "@/lib/seo"
-import { THEME_INIT_SCRIPT } from "@/stores/settings-store"
 
 import "../globals.css"
 
@@ -36,8 +36,6 @@ const jetbrainsMono = localFont({
     weight: "400 500",
     display: "swap",
 })
-
-const TRANSLATOR_GUARD_SCRIPT = `(function(){var p=Node.prototype,r=p.removeChild,i=p.insertBefore;p.removeChild=function(c){return c.parentNode===this?r.apply(this,arguments):c};p.insertBefore=function(n,b){return !b||b.parentNode===this?i.apply(this,arguments):n}})()`
 
 export const viewport: Viewport = {
     width: "device-width",
@@ -152,12 +150,11 @@ export default async function RootLayout({
     return (
         <html lang={validLang} suppressHydrationWarning>
             <head>
-                <Script id="theme-init" strategy="beforeInteractive">
-                    {THEME_INIT_SCRIPT}
-                </Script>
-                <Script id="translator-guard" strategy="beforeInteractive">
-                    {TRANSLATOR_GUARD_SCRIPT}
-                </Script>
+                <NimiDevShellHead
+                    language={validLang.startsWith("zh") ? "zh" : "en"}
+                />
+                <script src={getAssetUrl("/scripts/theme-init.js")} />
+                <script src={getAssetUrl("/scripts/translator-guard.js")} />
                 <script
                     type="application/ld+json"
                     dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

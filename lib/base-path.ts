@@ -14,7 +14,11 @@ export function getApiEndpoint(endpoint: string): string {
 export function getAssetUrl(assetPath: string): string {
     const releasePrefix =
         process.env.NEXT_PUBLIC_NIMI_WEB_ASSET_PREFIX?.replace(/\/$/, "") || ""
-    if (releasePrefix && assetPath.startsWith("/drawio/")) {
+    if (
+        releasePrefix &&
+        ((assetPath.startsWith("/drawio/") && !assetPath.endsWith(".html")) ||
+            assetPath.startsWith("/scripts/"))
+    ) {
         return `${releasePrefix}${assetPath}`
     }
     const basePath = getBasePath()

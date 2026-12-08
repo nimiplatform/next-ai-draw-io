@@ -1,9 +1,4 @@
-@import "@nimiplatform/kit/ui/styles.css";
-@import "@nimiplatform/kit/ui/themes/light.css";
-@import "@nimiplatform/kit/ui/themes/dark.css";
-@import "@nimiplatform/kit/ui/themes/nimi-accent.css";
 @import "tailwindcss";
-@source "../node_modules/@nimiplatform/kit/**/*.{js,mjs,ts,tsx}";
 
 @plugin "tailwindcss-animate";
 @plugin "@tailwindcss/typography";
@@ -325,11 +320,15 @@
     overflow: hidden;
 }
 .nimi-drawing-account {
+    position: relative;
+    z-index: 30;
     display: flex;
     flex: none;
+    align-items: center;
     justify-content: flex-end;
+    gap: 8px;
     padding: 6px 12px;
-    border-bottom: 1px solid var(--nimi-border-subtle);
+    border-bottom: 1px solid var(--border);
 }
 .nimi-drawing-account:empty {
     display: none;
@@ -345,6 +344,8 @@
     overflow: hidden;
 }
 .nimi-workspace-bar {
+    position: relative;
+    z-index: 30;
     display: flex;
     align-items: center;
     justify-content: space-between;

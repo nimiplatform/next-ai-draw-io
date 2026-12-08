@@ -16,6 +16,7 @@ export const nimiAIFetch: typeof fetch = async (input, init) => {
     }
     const model = createNimiLocalAppVercelLanguageModel({
         ai: drawingAI(scope),
+        slotId: "main",
         executionMode: "sync",
     })
     try {

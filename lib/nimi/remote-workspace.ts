@@ -1,4 +1,4 @@
-import type { NimiAppScope } from "@nimiplatform/kit/core/app-session"
+import type { NimiAppScope, NimiShellSlotState } from "@nimiplatform/app-shell"
 import { bindNimiDocument } from "./client"
 
 export interface DrawingWorkspace {
@@ -13,6 +13,9 @@ export interface DrawingWorkspace {
     writeDraft(key: string, value: unknown): void
     chooseFiles(input: HTMLInputElement, kind: string): void
     saveFile(blob: Blob, filename: string): Promise<"saved" | "cancelled">
+    getSlotState?(slotId: string): NimiShellSlotState | null
+    openModelDrawer?(slotId?: string): void
+    subscribeShell?(listener: () => void): () => void
 }
 
 declare global {

@@ -1,7 +1,4 @@
-import type {
-    NimiAppScope,
-    NimiAppSession,
-} from "@nimiplatform/kit/core/app-session"
+import type { NimiAppScope, NimiAppSession } from "@nimiplatform/app-shell"
 
 let activeSession: NimiAppSession | undefined
 let documentScope: (() => NimiAppScope | null) | undefined

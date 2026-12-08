@@ -1,11 +1,11 @@
 "use client"
 
 import {
-    NimiAppAccessGate,
-    NimiConnectionTrigger,
-    useNimiAppSession,
-} from "@nimiplatform/kit/auth/app"
-import type { NimiAppScope } from "@nimiplatform/kit/core/app-session"
+    getNimiShell,
+    type NimiAppScope,
+    type NimiAppSession,
+    type NimiAppSessionSnapshot,
+} from "@nimiplatform/app-shell"
 import { usePathname, useSearchParams } from "next/navigation"
 import {
     type ReactNode,
@@ -113,16 +113,17 @@ type WorkspaceOwner = {
 
 function WorkspaceFrame({
     scope,
+    session,
     identity,
     owner,
     android,
 }: {
     scope: NimiAppScope | null
+    session: NimiAppSession
     identity: Identity
     owner: WorkspaceOwner
     android: boolean
 }) {
-    const { session } = useNimiAppSession()
     const frame = useRef<HTMLIFrameElement>(null)
     const [src] = useState(() => {
         const url = new URL(owner.route.current, location.origin)
@@ -132,7 +133,7 @@ function WorkspaceFrame({
     useLayoutEffect(() => {
         const guard = () => {
             identity.signal.throwIfAborted()
-            if (android) scope!.signal.throwIfAborted()
+            if (android) scope?.signal.throwIfAborted()
         }
         const bind = (source: Window): DrawingWorkspace => {
             guard()
@@ -186,7 +187,31 @@ function WorkspaceFrame({
                 },
                 chooseFiles(input, kind) {
                     guard()
-                    owner.chooseFiles(input, kind, scope!)
+                    if (!scope) {
+                        throw new Error("Nimi Runtime is not connected.")
+                    }
+                    owner.chooseFiles(input, kind, scope)
+                },
+                getSlotState(slotId) {
+                    guard()
+                    return getNimiShell()?.getSlotState(slotId) ?? null
+                },
+                openModelDrawer(slotId) {
+                    guard()
+                    getNimiShell()?.openModelDrawer(slotId)
+                },
+                subscribeShell(listener) {
+                    const shell = getNimiShell()
+                    if (!shell) return () => {}
+                    const onEvent = () => listener()
+                    shell.addEventListener("nimi:slot-change", onEvent)
+                    shell.addEventListener("nimi:state-change", onEvent)
+                    shell.addEventListener("nimi:ready", onEvent)
+                    return () => {
+                        shell.removeEventListener("nimi:slot-change", onEvent)
+                        shell.removeEventListener("nimi:state-change", onEvent)
+                        shell.removeEventListener("nimi:ready", onEvent)
+                    }
                 },
                 async saveFile(blob, name) {
                     guard()
@@ -250,16 +275,21 @@ function WorkspaceFrame({
 }
 
 function IdentityWorkspace({
+    session,
+    snapshot,
     identity,
     android,
     language,
+    children,
 }: {
+    session: NimiAppSession
+    snapshot: NimiAppSessionSnapshot
     identity: Identity
     android: boolean
     language: "zh" | "en"
+    children?: ReactNode
 }) {
-    useNimiAppSession()
-    const [documentLanguage, setLanguage] = useState(language)
+    const [, setLanguage] = useState(language)
     const chooser = useRef<HTMLInputElement>(null)
     const destination = useRef<FileTarget | undefined>(undefined)
     const choosingKind = useRef("")
@@ -317,6 +347,14 @@ function IdentityWorkspace({
         setSelected(undefined)
         destination.current = undefined
     }
+    const connectedScope =
+        snapshot.runtime.status === "connected" ? snapshot.runtime.scope : null
+    const retainedWebView =
+        snapshot.webView ??
+        (connectedScope
+            ? { viewKey: connectedScope.viewKey, scope: connectedScope }
+            : null)
+
     return (
         <>
             <input
@@ -370,86 +408,67 @@ function IdentityWorkspace({
                 </div>
             )}
             {android ? (
-                <NimiAppAccessGate
-                    title="Next AI Draw.io"
-                    language={language}
-                    externalAccountControl
-                >
-                    {(scope) => (
-                        <WorkspaceFrame
-                            key={scope.viewKey}
-                            scope={scope}
-                            identity={identity}
-                            owner={owner}
-                            android={android}
-                        />
-                    )}
-                </NimiAppAccessGate>
+                connectedScope ? (
+                    <WorkspaceFrame
+                        key={connectedScope.viewKey}
+                        scope={connectedScope}
+                        session={session}
+                        identity={identity}
+                        owner={owner}
+                        android={android}
+                    />
+                ) : null
             ) : (
                 <>
                     <header className="nimi-workspace-bar">
                         <strong>Next AI Draw.io</strong>
-                        <NimiConnectionTrigger language={documentLanguage} />
+                        <div className="flex items-center gap-2">
+                            <nimi-model-pill slot-id="main" />
+                            <nimi-status-pill variant="compact" align="end" />
+                        </div>
                     </header>
-                    <NimiAppAccessGate
-                        title="Next AI Draw.io"
-                        externalAccountControl
-                        retainWebView
-                        webApp={drawingPresentation(language)}
-                        language={language}
-                    >
-                        {(view) => (
-                            <WorkspaceFrame
-                                key={view.viewKey}
-                                scope={view.scope}
-                                identity={identity}
-                                owner={owner}
-                                android={false}
-                            />
-                        )}
-                    </NimiAppAccessGate>
+                    {retainedWebView && (
+                        <DiagramProvider key={retainedWebView.viewKey}>
+                            <div className="nimi-drawing-content">
+                                {children}
+                            </div>
+                        </DiagramProvider>
+                    )}
                 </>
             )}
         </>
     )
 }
 
-function drawingPresentation(language: "en" | "zh") {
-    return {
-        iconUrl: "/favicon-512x512.png",
-        introductionUrl: "/apps/next-ai-draw-io",
-        description:
-            language === "zh"
-                ? "描述流程或上传文档，生成、编辑和导出流程图。"
-                : "Describe a process or attach a document, then edit and export the resulting diagram.",
-    }
-}
-
 export function RemoteDrawingWorkspace({
+    session,
+    snapshot,
     android,
     language,
+    children,
 }: {
+    session: NimiAppSession
+    snapshot: NimiAppSessionSnapshot
     android: boolean
     language: "zh" | "en"
+    children?: ReactNode
 }) {
-    const { snapshot } = useNimiAppSession()
-    if (snapshot.identity.status !== "signed-in")
-        return (
-            <NimiAppAccessGate
-                title="Next AI Draw.io"
-                language={language}
-                retainWebView
-                webApp={drawingPresentation(language)}
-            >
-                {() => null}
-            </NimiAppAccessGate>
-        )
+    if (
+        snapshot.identity.status !== "signed-in" ||
+        snapshot.pendingRevocation
+    ) {
+        return null
+    }
     return (
         <IdentityWorkspace
             key={snapshot.identity.viewKey}
+            session={session}
+            snapshot={snapshot}
             identity={snapshot.identity}
             android={android}
             language={language}
-        />
+        >
+            {children}
+        </IdentityWorkspace>
     )
 }

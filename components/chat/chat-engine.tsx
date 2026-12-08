@@ -56,13 +56,15 @@ import { formatMessage } from "@/lib/i18n/utils"
 import { isLookupTool } from "@/lib/lookup-tools"
 import { nimiAIFetch } from "@/lib/nimi/ai-fetch"
 import {
-    currentNimiIdentityKey,
     currentNimiSessionSignal,
     isNimiRuntimeConnected,
 } from "@/lib/nimi/client"
 import { readDocument, writeDocument } from "@/lib/nimi/documents"
 import { saveExport } from "@/lib/nimi/files"
-import { readDrawingDraft } from "@/lib/nimi/remote-workspace"
+import {
+    readDrawingDraft,
+    writeDrawingDraft,
+} from "@/lib/nimi/remote-workspace"
 import { isPdfFile, isTextFile } from "@/lib/pdf-utils"
 import { replaceSessionRoute } from "@/lib/session-route"
 import type { SessionMetadata, StoredMessage } from "@/lib/session-storage"
@@ -96,9 +98,6 @@ registerNimiPreferencesStorage({
     read: () => readDocument<unknown>("preferences", "editor"),
     write: (snapshot) => writeDocument("preferences", "editor", snapshot),
 })
-
-// sessionStorage key for the unsent input (survives remounts and reloads)
-const SESSION_STORAGE_INPUT_KEY = "next-ai-draw-io-input"
 
 const TOOL_ERROR_STATE = "output-error" as const
 // 3 to support VLM validation retries (matches MAX_VALIDATION_RETRIES)
@@ -402,11 +401,6 @@ export function ChatEngineProvider({
     const sessionManager = useSessionManager({ initialSessionId: urlSessionId })
 
     const [input, setInputState] = useState("")
-    const inputStorageKey = useRef(
-        isNimiRuntimeConnected()
-            ? `${SESSION_STORAGE_INPUT_KEY}:${currentNimiIdentityKey()}`
-            : SESSION_STORAGE_INPUT_KEY,
-    ).current
     const initialDrawingDraft = useRef(readDrawingDraft<string>("diagram"))
     const generationControllerRef = useRef(new AbortController())
     useEffect(
@@ -414,14 +408,16 @@ export function ChatEngineProvider({
         [openSettings],
     )
 
-    // Restore the unsent input from sessionStorage. A prompt in the address
-    // (?prompt=, from the docs' gallery) wins, is kept like typed text, and
-    // leaves the address so a reload does not bring it back.
+    // Restore the unsent input from the identity-owned in-memory draft store
+    // (never sessionStorage, which survives account-switch reloads under a
+    // restarted viewKey counter). A prompt in the address (?prompt=, from the
+    // docs' gallery) wins, is kept like typed text, and leaves the address so
+    // a reload does not bring it back.
     useEffect(() => {
         const params = new URLSearchParams(window.location.search)
         const prompt = params.get("prompt")
         if (prompt) {
-            sessionStorage.setItem(inputStorageKey, prompt)
+            writeDrawingDraft("input", prompt)
             params.delete("prompt")
             const query = params.toString()
             window.history.replaceState(
@@ -429,8 +425,11 @@ export function ChatEngineProvider({
                 "",
                 `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
             )
+            inputRef.current = prompt
+            setInputState(prompt)
+            return
         }
-        const savedInput = sessionStorage.getItem(inputStorageKey)
+        const savedInput = readDrawingDraft<string>("input")
         if (savedInput) {
             inputRef.current = savedInput
             setInputState(savedInput)
@@ -442,8 +441,7 @@ export function ChatEngineProvider({
     const setInput = useCallback((value: string) => {
         inputRef.current = value
         setInputState(value)
-        if (value) sessionStorage.setItem(inputStorageKey, value)
-        else sessionStorage.removeItem(inputStorageKey)
+        writeDrawingDraft("input", value || undefined)
     }, [])
 
     // Session ID for Langfuse tracing (restored from localStorage if available)

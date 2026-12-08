@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import path from "node:path"
 import { readWebDevelopment } from "@nimiplatform/app-tools/web"
 import type { NextConfig } from "next"
 import { parse } from "yaml"
@@ -6,10 +7,11 @@ import packageJson from "./package.json"
 import { readMobileAccess } from "./scripts/mobile-config.mjs"
 
 const carrier = process.env.NIMI_DRAWIO_CARRIER ?? "desktop"
-if (carrier !== "desktop" && carrier !== "web") {
+if (carrier !== "desktop" && carrier !== "web" && carrier !== "mobile") {
     throw new Error("Unsupported drawing carrier")
 }
 
+const isRemoteCarrier = carrier === "web" || carrier === "mobile"
 const staticExport =
     carrier === "web" && process.env.NIMI_DRAWIO_STATIC_EXPORT === "1"
 const releaseVersion =
@@ -17,9 +19,13 @@ const releaseVersion =
 const releasePrefix = staticExport ? `/_releases/${releaseVersion}` : ""
 
 const web =
-    carrier === "web" && !staticExport
+    isRemoteCarrier && !staticExport
         ? process.env.NIMI_WEB_LOCAL_DEV === "1"
-            ? { config: JSON.parse(process.env.NIMI_DRAWIO_LOCAL_CONFIG!) }
+            ? {
+                  config: JSON.parse(
+                      process.env.NIMI_DRAWIO_LOCAL_CONFIG ?? "null",
+                  ),
+              }
             : readWebDevelopment(parse(readFileSync("nimi.app.yaml", "utf8")))
         : null
 
@@ -28,6 +34,13 @@ const webConfigJson = staticExport
     : web
       ? JSON.stringify(web.config)
       : ""
+
+const connectorFile =
+    carrier === "desktop"
+        ? "lib/nimi/session-connector.desktop.ts"
+        : carrier === "mobile"
+          ? "lib/nimi/session-connector.mobile.ts"
+          : "lib/nimi/session-connector.web.ts"
 
 const nextConfig: NextConfig = {
     devIndicators: false,
@@ -38,9 +51,11 @@ const nextConfig: NextConfig = {
           : "standalone",
     distDir: staticExport
         ? process.env.NIMI_WEB_EXPORT_DIR || "out-web"
-        : web
-          ? ".next-web"
-          : ".next",
+        : carrier === "mobile"
+          ? ".next-mobile"
+          : carrier === "web"
+            ? ".next-web"
+            : ".next",
     ...(staticExport
         ? {
               trailingSlash: true,
@@ -58,9 +73,25 @@ const nextConfig: NextConfig = {
         NEXT_PUBLIC_NIMI_WEB_ASSET_PREFIX: releasePrefix,
         NEXT_PUBLIC_NIMI_WEB_CONFIG: webConfigJson,
         NEXT_PUBLIC_NIMI_MOBILE_CONFIG:
-            web && process.env.NIMI_DEV_REALM === "local"
+            carrier === "mobile" && process.env.NIMI_DEV_REALM === "local"
                 ? JSON.stringify(readMobileAccess("local"))
                 : "",
+    },
+    webpack(config) {
+        const connectorTarget = path.resolve(process.cwd(), connectorFile)
+        const defaultConnector = path.resolve(
+            process.cwd(),
+            "lib/nimi/session-connector",
+        )
+        config.resolve = config.resolve ?? {}
+        config.resolve.alias = {
+            ...(config.resolve.alias ?? {}),
+            "@/lib/nimi/session-connector$": connectorTarget,
+            "@/lib/nimi/session-connector.ts$": connectorTarget,
+            [`${defaultConnector}$`]: connectorTarget,
+            [`${defaultConnector}.ts$`]: connectorTarget,
+        }
+        return config
     },
     ...(!staticExport
         ? {
@@ -76,6 +107,18 @@ const nextConfig: NextConfig = {
                       "./docs/tw/*.md",
                   ],
               },
+              ...(carrier === "web"
+                  ? {
+                        async rewrites() {
+                            return [
+                                {
+                                    source: "/__nimi/shell/dev/shell.js",
+                                    destination: "/api/nimi-dev-shell",
+                                },
+                            ]
+                        },
+                    }
+                  : {}),
               async headers() {
                   return [
                       {

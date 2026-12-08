@@ -10,7 +10,10 @@ export async function saveExport(
     content: string | Blob,
 ): Promise<ExportResult> {
     const signal = currentNimiSessionSignal()
-    if (process.env.NEXT_PUBLIC_NIMI_DRAWIO_CARRIER === "web") {
+    if (
+        process.env.NEXT_PUBLIC_NIMI_DRAWIO_CARRIER === "web" ||
+        process.env.NEXT_PUBLIC_NIMI_DRAWIO_CARRIER === "mobile"
+    ) {
         const blob =
             content instanceof Blob
                 ? content

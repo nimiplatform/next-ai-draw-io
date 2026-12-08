@@ -70,6 +70,7 @@ export function proxy(request: NextRequest) {
     // Skip static files and Next.js internals
     if (
         pathname.startsWith("/_next/") ||
+        pathname.startsWith("/__nimi/") ||
         pathname.startsWith("/drawio") ||
         pathname.includes("/favicon") ||
         /\.(.*)$/.test(pathname)

@@ -17,7 +17,10 @@ function unavailable(message: string, status: number) {
 export async function forwardNimiCoordination(
     request: Request,
 ): Promise<Response> {
-    if (process.env.NIMI_DRAWIO_CARRIER !== "web")
+    if (
+        process.env.NIMI_DRAWIO_CARRIER !== "web" &&
+        process.env.NIMI_DRAWIO_CARRIER !== "mobile"
+    )
         return unavailable("Not found", 404)
     const { site, realm } = readWebDevelopment(
         parse(readFileSync("nimi.app.yaml", "utf8")),
