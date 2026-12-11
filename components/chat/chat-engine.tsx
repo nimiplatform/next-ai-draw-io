@@ -503,12 +503,6 @@ export function ChatEngineProvider({
     // screen): an answer started meanwhile would land in the next chat
     const leavingRef = useRef(false)
     const [isLeaving, setIsLeaving] = useState(false)
-    // The user's provider the current turn was sent to, for its errors
-    const requestProviderIdRef = useRef<string | undefined>(undefined)
-    // The model of this turn's requests, for error reports
-    const requestModelRef = useRef<string | undefined>(undefined)
-    // Whether that model has a thinking switch, and it is on
-    const requestThinkingOnRef = useRef(false)
     // Presses of Stop: a check that began before one still knows of it after
     // the next message clears stoppedRef
     const stopCountRef = useRef(0)
@@ -763,31 +757,15 @@ export function ChatEngineProvider({
             const [originalXml] = editDiagramOriginalXmlRef.current.values()
             if (originalXml) onDisplayChart(originalXml, true, "revert")
             editDiagramOriginalXmlRef.current.clear()
-            // Thinking took most of the turn's output, and the model has a
-            // switch for it: a higher output limit, which the other hint
-            // advises, would go to more thinking. The card names the switch
-            // and opens model settings on the provider, where it is.
-            const usage = message.metadata?.usage
-            const thinkingTookIt =
-                outOfTokens &&
-                requestThinkingOnRef.current &&
-                !!usage &&
-                usage.reasoningTokens > usage.outputTokens / 2
-            const [text, code] = thinkingTookIt
-                ? [
-                      dict.errors.llm.output_truncated_thinking,
-                      "output_truncated_thinking",
-                  ]
-                : outOfTokens
-                  ? [dict.errors.llm.output_truncated, "output_truncated"]
-                  : empty
-                    ? [dict.errors.emptyAnswer, "empty_answer"]
-                    : [dict.errors.answerEndedEarly, "ended_early"]
+            const [text, code] = outOfTokens
+                ? [dict.errors.llm.output_truncated, "output_truncated"]
+                : empty
+                  ? [dict.errors.emptyAnswer, "empty_answer"]
+                  : [dict.errors.answerEndedEarly, "ended_early"]
             void recordError({
                 kind: "chat-error",
                 message: text,
                 code,
-                model: requestModelRef.current,
             })
             // Not in another chat that came on screen meanwhile
             if (getChatGeneration() !== turnChatRef.current) return
@@ -795,10 +773,6 @@ export function ChatEngineProvider({
                 ...currentMessages,
                 noticeMessage({
                     text,
-                    ...(thinkingTookIt && {
-                        openModelConfig: true,
-                        providerId: requestProviderIdRef.current,
-                    }),
                     actions: recentActions(),
                 }),
             ])
@@ -817,9 +791,7 @@ export function ChatEngineProvider({
             if (originalXml) onDisplayChart(originalXml, true, "revert")
             editDiagramOriginalXmlRef.current.clear()
 
-            // Server errors are JSON: a quota limit ({type: request, token or
-            // tpm}), a provider error ({type: "provider", code, message}) or
-            // {error}. The SDK puts the response body in error.message.
+            // The drawing bridge returns a JSON error or a plain network failure.
             let data: any = null
             try {
                 data = JSON.parse(error.message)
@@ -834,34 +806,10 @@ export function ChatEngineProvider({
                 return
             }
 
-            const isAccessCodeError = String(
-                data?.error ?? error.message,
-            ).includes("Invalid or missing access code")
-            if (!isAccessCodeError) console.error("Chat error:", error)
-
-            // A hint the user can act on, then the provider's own words
-            let text: string = error.message
-            let openModelConfig = false
-            if (isAccessCodeError) {
-                // The server's text is English: say it in the interface's
-                // language
-                text = dict.errors.invalidAccessCode
-            } else if (data?.type === "provider") {
-                const hints = dict.errors.llm as Record<string, string>
-                const hint = hints[data.code]
-                text =
-                    hint && data.message
-                        ? `${hint}\n\n${data.message}`
-                        : hint || data.message
-                openModelConfig = [
-                    "invalid_api_key",
-                    "forbidden",
-                    "model_not_found",
-                    "wrong_base_url",
-                    "server_key_forbidden",
-                ].includes(data.code)
-            } else if (data?.code === "server_model_gone") {
-                text = dict.errors.serverModelGone
+            let text = error.message
+            const openModelConfig = data?.type === "model-configuration"
+            if (openModelConfig) {
+                text = dict.nimi.checkModel
             } else if (typeof data?.error === "string") {
                 text = data.error
             } else if (isNetworkFailure(error.message)) {
@@ -890,14 +838,7 @@ export function ChatEngineProvider({
                 message: text,
                 code:
                     data?.code ??
-                    (isAccessCodeError
-                        ? "access_code"
-                        : isNetworkFailure(error.message)
-                          ? "network"
-                          : error.message === "network error"
-                            ? "connection_lost"
-                            : undefined),
-                model: requestModelRef.current,
+                    (isNetworkFailure(error.message) ? "network" : undefined),
                 // Where it was thrown: an error from inside the page (React's
                 // "Minified React error #185") cannot be located without it
                 stack: error.stack,
@@ -906,24 +847,14 @@ export function ChatEngineProvider({
             // Not in another chat that came on screen meanwhile
             if (getChatGeneration() !== turnChatRef.current) return
 
-            // The provider the turn was sent to (none for a server model);
-            // the model selected may have changed since, e.g. in another tab
-            const providerId = requestProviderIdRef.current
-
-            // In the chat, so it is cleared with the conversation; with a
-            // button that opens model settings, on the page of the provider
-            // that refused
             setMessages((currentMessages) => [
                 ...currentMessages,
                 noticeMessage({
                     text,
-                    ...(openModelConfig && { openModelConfig, providerId }),
-                    ...(isAccessCodeError && { accessCode: true }),
+                    ...(openModelConfig && { openModelConfig }),
                     actions: recentActions(),
                 }),
             ])
-
-            if (isAccessCodeError) openSettings("general")
         },
         // Re-render streamed messages at most every 150 ms. The streaming
         // diagram preview draws on each update, so this also limits redraws
@@ -1711,9 +1642,6 @@ export function ChatEngineProvider({
         generationControllerRef.current = new AbortController()
         const { customSystemMessage, minimalStyle, maxOutputTokens } =
             useSettingsStore.getState()
-        requestProviderIdRef.current = "nimi"
-        requestModelRef.current = "Nimi AI"
-        requestThinkingOnRef.current = false
 
         const selected = selectedCells.map(({ id, label }) => ({ id, label }))
         // The canvas goes with the message only when the model's own calls

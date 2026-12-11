@@ -78,12 +78,8 @@ export function addReplyUsage(
  */
 export interface ChatNotice {
     text: string
-    /** Show a button that opens model settings, on the provider that refused */
+    /** The failed request can be retried after choosing a model. */
     openModelConfig?: boolean
-    providerId?: string
-    /** The server wants an access code: Settings opens on it, and the card
-     * has no Report button (as with openModelConfig, the user can fix it) */
-    accessCode?: boolean
     /** The user's last actions when it happened, for its report */
     actions?: string[]
     /** The user stopped the answer: a plain line with Retry, no error card */

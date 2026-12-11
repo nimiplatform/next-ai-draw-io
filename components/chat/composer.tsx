@@ -22,7 +22,6 @@ import { toast } from "sonner"
 import { TemplateFormDialog } from "@/components/chat/TemplateFormDialog"
 import { TemplatePanel } from "@/components/chat/TemplatePanel"
 import { FilePreviewList } from "@/components/file-preview-list"
-import { NimiModelPill } from "@/components/nimi-model-config"
 import {
     Dialog,
     DialogContent,
@@ -56,12 +55,8 @@ import {
     validateFiles,
 } from "./attachments"
 import { useChatEngine } from "./chat-engine"
+import { ImageInputNotice } from "./image-input-notice"
 
-/**
- * An image sent to a model known not to read images fails with an error
- * that often does not say why (issue #656): say so when one is attached,
- * or when the model changes while one is
- */
 function showValidationErrors(errors: string[], dict: any) {
     if (errors.length === 0) return
     if (errors.length === 1) {
@@ -134,7 +129,7 @@ function MenuItem({
 }
 
 /**
- * The message box: text, attachments, the selected shapes, the model picker
+ * The message box: text, attachments, the selected shapes
  * and send/stop. `variant="hero"` is the large box on the start screen.
  */
 export function Composer({
@@ -165,7 +160,6 @@ export function Composer({
     const preferencesReady = useSettingsStore((s) => s.preferencesReady)
     const preferencesError = useSettingsStore((s) => s.preferencesError)
     const retryPreferences = useSettingsStore((s) => s.retryPreferences)
-    const openSettings = useUiStore((s) => s.openSettings)
     const focusToken = useUiStore((s) => s.focusComposerToken)
     const focusComposer = useUiStore((s) => s.focusComposer)
 
@@ -521,7 +515,7 @@ export function Composer({
                             void retryPreferences()
                         }}
                     >
-                        Retry preferences
+                        {dict.nimi.retryPreferences}
                     </button>
                 </div>
             )}
@@ -547,6 +541,11 @@ export function Composer({
                     {(files.length > 0 || urlData.size > 0) && (
                         // A short window keeps room for the buttons below
                         <div className="max-h-[min(176px,22vh)] w-full overflow-y-auto scrollbar-thin">
+                            {files.some(
+                                (file) =>
+                                    file.type.startsWith("image/") &&
+                                    !isTextFile(file),
+                            ) && <ImageInputNotice files={files} />}
                             <FilePreviewList
                                 files={files}
                                 onRemoveFile={(file) =>
@@ -683,10 +682,6 @@ export function Composer({
                 </IconButton>
 
                 <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1">
-                    <NimiModelPill
-                        onClick={() => openSettings("models")}
-                        disabled={isDisabled}
-                    />
                     {!isBusy && input.trim() && (
                         <kbd
                             className="hidden shrink-0 font-sans text-[11px] text-faint sm:inline"

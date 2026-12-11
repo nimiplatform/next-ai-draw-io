@@ -1,3 +1,4 @@
+import { getNimiShell } from "@nimiplatform/app-shell"
 import { isToolUIPart, type UIMessage } from "ai"
 import {
     AlertCircle,
@@ -30,6 +31,7 @@ import { useDictionary } from "@/hooks/use-dictionary"
 import { type ChatMessageMetadata, noticeOf } from "@/lib/chat-message"
 import { useCopy } from "@/lib/clipboard"
 import { formatMessage } from "@/lib/i18n/utils"
+import { currentDrawingWorkspace } from "@/lib/nimi/remote-workspace"
 import { noteAction } from "@/lib/user-actions"
 import { cn } from "@/lib/utils"
 import { isSendKey, useSettingsStore } from "@/stores/settings-store"
@@ -922,7 +924,6 @@ function useAnswerClock(busy: boolean, signature: string) {
 
 export function MessageList() {
     const dict = useDictionary()
-    const openSettings = useUiStore((s) => s.openSettings)
     const openProblemReport = useUiStore((s) => s.openProblemReport)
     const engine = useChatEngine()
     const { messages } = engine
@@ -1128,17 +1129,14 @@ export function MessageList() {
                             <ErrorNotice
                                 text={notice.text}
                                 openModelConfig={!!notice.openModelConfig}
-                                onOpenModelConfig={() =>
-                                    openSettings(
-                                        "models",
-                                        notice.providerId
-                                            ? { providerId: notice.providerId }
-                                            : "list",
-                                    )
-                                }
+                                onOpenModelConfig={() => {
+                                    const workspace = currentDrawingWorkspace()
+                                    if (workspace) workspace.openModelDrawer()
+                                    else getNimiShell()?.openModelDrawer("main")
+                                }}
                                 onRetry={onRetry}
                                 onReport={
-                                    notice.openModelConfig || notice.accessCode
+                                    notice.openModelConfig
                                         ? undefined
                                         : () =>
                                               openProblemReport({

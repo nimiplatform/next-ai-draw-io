@@ -1,3 +1,4 @@
+import { extractNimiErrorFields } from "@nimiplatform/sdk"
 import {
     convertToModelMessages,
     generateObject,
@@ -44,6 +45,19 @@ const openMissingReasoning: StreamTextTransform<typeof chatTools> = () => {
             controller.enqueue(part)
         },
     })
+}
+
+export function drawingChatError(error: unknown) {
+    const { reasonCode } = extractNimiErrorFields(error)
+    const message =
+        error instanceof Error ? error.message : "The drawing request failed."
+    if (
+        reasonCode === "ai-config-not-found" ||
+        reasonCode === "ai-config-invalid"
+    ) {
+        return { type: "model-configuration", code: reasonCode, error: message }
+    }
+    return { error: message }
 }
 
 export async function createDiagramChatResponse(
@@ -175,10 +189,7 @@ export async function createDiagramChatResponse(
     })
     return result.toUIMessageStreamResponse({
         sendReasoning: true,
-        onError: (error) =>
-            error instanceof Error
-                ? error.message
-                : "Nimi could not complete the drawing request.",
+        onError: (error) => JSON.stringify(drawingChatError(error)),
     })
 }
 

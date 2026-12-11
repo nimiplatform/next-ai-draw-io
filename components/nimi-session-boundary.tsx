@@ -57,22 +57,14 @@ function ActiveSessionContent({
 
     if (remote) {
         return (
-            <>
-                {android && snapshot.identity.status === "signed-in" && (
-                    <header className="nimi-drawing-account">
-                        <nimi-model-pill slot-id="main" />
-                        <nimi-status-pill variant="compact" align="end" />
-                    </header>
-                )}
-                <RemoteDrawingWorkspace
-                    session={session}
-                    snapshot={snapshot}
-                    android={android}
-                    language={language}
-                >
-                    {children}
-                </RemoteDrawingWorkspace>
-            </>
+            <RemoteDrawingWorkspace
+                session={session}
+                snapshot={snapshot}
+                android={android}
+                language={language}
+            >
+                {children}
+            </RemoteDrawingWorkspace>
         )
     }
 
@@ -82,21 +74,12 @@ function ActiveSessionContent({
             ? snapshot.runtime.scope
             : null
 
-    if (!connectedScope) return null
+    if (!connectedScope || snapshot.pendingRevocation) return null
 
     return (
-        <>
-            <header className="nimi-workspace-bar">
-                <strong>Next AI Draw.io</strong>
-                <div className="flex items-center gap-2">
-                    <nimi-model-pill slot-id="main" />
-                    <nimi-status-pill variant="compact" align="end" />
-                </div>
-            </header>
-            <DiagramProvider key={connectedScope.viewKey}>
-                <div className="nimi-drawing-content">{children}</div>
-            </DiagramProvider>
-        </>
+        <DiagramProvider key={connectedScope.viewKey}>
+            <div className="nimi-drawing-content">{children}</div>
+        </DiagramProvider>
     )
 }
 

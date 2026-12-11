@@ -192,26 +192,16 @@ function WorkspaceFrame({
                     }
                     owner.chooseFiles(input, kind, scope)
                 },
-                getSlotState(slotId) {
+                openModelDrawer() {
                     guard()
-                    return getNimiShell()?.getSlotState(slotId) ?? null
+                    getNimiShell()?.openModelDrawer("main")
                 },
-                openModelDrawer(slotId) {
+                onModelChange(listener) {
                     guard()
-                    getNimiShell()?.openModelDrawer(slotId)
-                },
-                subscribeShell(listener) {
                     const shell = getNimiShell()
-                    if (!shell) return () => {}
-                    const onEvent = () => listener()
-                    shell.addEventListener("nimi:slot-change", onEvent)
-                    shell.addEventListener("nimi:state-change", onEvent)
-                    shell.addEventListener("nimi:ready", onEvent)
-                    return () => {
-                        shell.removeEventListener("nimi:slot-change", onEvent)
-                        shell.removeEventListener("nimi:state-change", onEvent)
-                        shell.removeEventListener("nimi:ready", onEvent)
-                    }
+                    shell?.addEventListener("nimi:slot-change", listener)
+                    return () =>
+                        shell?.removeEventListener("nimi:slot-change", listener)
                 },
                 async saveFile(blob, name) {
                     guard()
@@ -376,7 +366,7 @@ function IdentityWorkspace({
                     <p>{selected.files.map((file) => file.name).join(", ")}</p>
                     <p>
                         {language === "zh"
-                            ? "连接恢复后，重新打开原导入或附件按钮，再明确使用文件。"
+                            ? "重连后，再次点击原来的导入或附件按钮，即可使用所选文件。"
                             : "After reconnecting, reopen the intended import or attachment action, then use these files."}
                     </p>
                     <button
@@ -403,7 +393,7 @@ function IdentityWorkspace({
                 <div role="status" className="nimi-drawing-file-panel">
                     {status}
                     <button type="button" onClick={() => setStatus("")}>
-                        Dismiss
+                        {language === "zh" ? "关闭" : "Dismiss"}
                     </button>
                 </div>
             )}
@@ -418,24 +408,11 @@ function IdentityWorkspace({
                         android={android}
                     />
                 ) : null
-            ) : (
-                <>
-                    <header className="nimi-workspace-bar">
-                        <strong>Next AI Draw.io</strong>
-                        <div className="flex items-center gap-2">
-                            <nimi-model-pill slot-id="main" />
-                            <nimi-status-pill variant="compact" align="end" />
-                        </div>
-                    </header>
-                    {retainedWebView && (
-                        <DiagramProvider key={retainedWebView.viewKey}>
-                            <div className="nimi-drawing-content">
-                                {children}
-                            </div>
-                        </DiagramProvider>
-                    )}
-                </>
-            )}
+            ) : retainedWebView ? (
+                <DiagramProvider key={retainedWebView.viewKey}>
+                    <div className="nimi-drawing-content">{children}</div>
+                </DiagramProvider>
+            ) : null}
         </>
     )
 }

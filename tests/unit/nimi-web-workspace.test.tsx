@@ -57,6 +57,9 @@ describe("Web RemoteDrawingWorkspace direct rendering & bootstrap scripts", () =
         )
 
         expect(view.container.querySelector("iframe")).toBeNull()
+        expect(
+            view.container.querySelector("nimi-status-pill, nimi-model-pill"),
+        ).toBeNull()
         const initialToken = screen.getByTestId("workspace-child").textContent
         expect(initialToken).toBeTruthy()
 

@@ -104,7 +104,6 @@
         "maxOutputTokensDescription": "空欄の場合は Nimi の設定を使用します。明示したトークン上限はそのまま送信され、選択した設定が対応していない場合は Nimi がエラーを返します。",
         "maxOutputTokensIgnored": "1 から {max} までの数値を入力してください。それ以外の値は無視され、既定値が使われます。",
         "maxOutputTokensServerCap": "このサーバーのモデルの上限は {limit} です。それより大きい値は、自分の API キーで使うモデルにだけ適用されます。",
-        "tabModels": "モデル",
         "tabAbout": "このアプリについて",
         "themeLight": "ライト",
         "themeDarkMode": "ダーク",
@@ -595,11 +594,10 @@
         "thanks": "フィードバックありがとうございます"
     },
     "nimi": {
-        "models": "Nimi AI モデル",
-        "modelsDescription": "図の生成、編集、分析に使用する Nimi モデルを選択します。",
-        "connectTitle": "Next AI Draw.io",
-        "connectDescription": "Nimi Desktop からアプリを開き、AI とストレージへのアクセスを許可してください。",
-        "storageNotice": "図は Nimi が管理するストレージに保存されます。アクセスが回復すると自動的に再接続します。",
-        "connectionDetails": "接続の詳細"
+        "imageInput": "選択中のモデルには {names} の画像形式が記載されていません。画面端の Nimi ボタンから画像対応モデルを選ぶか、画像を削除してください。",
+        "checkModel": "画面端の Nimi ボタンから作図用モデルを確認して、もう一度お試しください。",
+        "webPageUnavailable": "ページを読み取れません。本文を貼り付けるか、PDF を添付するか、デスクトップ版でリンクを取り込んでください。",
+        "retryPreferences": "設定を再読み込み",
+        "connectTitle": "キャンバスを開いています…"
     }
 }

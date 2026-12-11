@@ -2,9 +2,7 @@ import { create } from "zustand"
 import type { ErrorReport } from "@/lib/client-error-report"
 import { noteAction } from "@/lib/user-actions"
 
-export type SettingsTab = "models" | "general" | "drawing" | "about"
-/** The models tab: its provider list, the provider picker or a provider */
-export type ModelsPage = "list" | "picker" | { providerId: string }
+export type SettingsTab = "general" | "drawing" | "about"
 export type MobileView = "canvas" | "chat"
 
 interface UiState {
@@ -16,7 +14,6 @@ interface UiState {
     mobileView: MobileView
     settingsOpen: boolean
     settingsTab: SettingsTab
-    modelsPage: ModelsPage
     /** Version shown in the compare dialog, or null when closed */
     compareVersionId: string | null
     saveDialogOpen: boolean
@@ -28,12 +25,9 @@ interface UiState {
     setHeroDismissed: (dismissed: boolean) => void
     togglePanel: () => void
     setMobileView: (view: MobileView) => void
-    /** Opens on the given tab (else the last one); the models tab on its
-     * list unless a page is given */
-    openSettings: (tab?: SettingsTab, modelsPage?: ModelsPage) => void
+    openSettings: (tab?: SettingsTab) => void
     setSettingsOpen: (open: boolean) => void
     setSettingsTab: (tab: SettingsTab) => void
-    setModelsPage: (page: ModelsPage) => void
     openCompare: (versionId: string) => void
     closeCompare: () => void
     setSaveDialogOpen: (open: boolean) => void
@@ -47,8 +41,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     heroDismissed: false,
     mobileView: "chat",
     settingsOpen: false,
-    settingsTab: "models",
-    modelsPage: "list",
+    settingsTab: "general",
     compareVersionId: null,
     saveDialogOpen: false,
     problemReport: null,
@@ -57,17 +50,16 @@ export const useUiStore = create<UiState>((set, get) => ({
     setHeroDismissed: (dismissed) => set({ heroDismissed: dismissed }),
     togglePanel: () => set((state) => ({ panelOpen: !state.panelOpen })),
     setMobileView: (view) => set({ mobileView: view }),
-    openSettings: (tab, modelsPage = "list") => {
+    openSettings: (tab) => {
         const settingsTab = tab ?? get().settingsTab
         noteAction(`open settings ${settingsTab}`)
-        set({ settingsOpen: true, settingsTab, modelsPage })
+        set({ settingsOpen: true, settingsTab })
     },
     setSettingsOpen: (open) => set({ settingsOpen: open }),
     setSettingsTab: (tab) => {
         noteAction(`settings tab ${tab}`)
         set({ settingsTab: tab })
     },
-    setModelsPage: (page) => set({ modelsPage: page }),
     openCompare: (versionId) => {
         // The dialog's previous and next buttons come here too
         if (!get().compareVersionId) noteAction("compare versions")

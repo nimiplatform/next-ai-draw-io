@@ -3,6 +3,7 @@ import { currentNimiScope, drawingAI } from "./client"
 import {
     createDiagramChatResponse,
     createDiagramValidationResponse,
+    drawingChatError,
 } from "./diagram-response"
 
 /** Bridge the existing AI SDK UI protocol to the protected, request-scoped Nimi model. */
@@ -31,9 +32,6 @@ export const nimiAIFetch: typeof fetch = async (input, init) => {
         throw new Error("Unknown drawing AI operation.")
     } catch (error) {
         if (request.signal.aborted) throw error
-        return Response.json(
-            { error: error instanceof Error ? error.message : String(error) },
-            { status: 500 },
-        )
+        return Response.json(drawingChatError(error), { status: 500 })
     }
 }

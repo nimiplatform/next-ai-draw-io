@@ -104,7 +104,6 @@
         "maxOutputTokensDescription": "留空使用 Nimi 配置。显式填写的 token 预算会原样发送；如果当前配置不支持，Nimi 会返回错误，便于你调整。",
         "maxOutputTokensIgnored": "请输入 1 到 {max} 之间的整数。其他数值会被忽略，按默认值处理。",
         "maxOutputTokensServerCap": "服务器提供的模型最多用到 {limit}。更高的数值只对使用您自己 API Key 的模型生效。",
-        "tabModels": "模型",
         "tabAbout": "关于",
         "themeLight": "浅色",
         "themeDarkMode": "深色",
@@ -595,11 +594,10 @@
         "thanks": "谢谢您的反馈"
     },
     "nimi": {
-        "models": "Nimi AI 模型",
-        "modelsDescription": "选择 Nimi 用来生成、编辑和分析图表的模型。",
-        "connectTitle": "Next AI Draw.io",
-        "connectDescription": "请从 Nimi Desktop 打开此应用，并授予 AI 和存储访问权限。",
-        "storageNotice": "图表保存在 Nimi 管理的存储中。访问恢复后，当前窗口会自动重新连接。",
-        "connectionDetails": "连接详情"
+        "imageInput": "当前模型未标明支持 {names} 的图片格式。可以用侧边的 Nimi 按钮换成支持图片的模型，或移除图片。",
+        "checkModel": "请用侧边的 Nimi 按钮检查绘图模型，然后重试。",
+        "webPageUnavailable": "浏览器未能读取此网页。可以粘贴正文、附上 PDF，或在桌面版中导入链接。",
+        "retryPreferences": "重新读取偏好设置",
+        "connectTitle": "正在打开画布…"
     }
 }

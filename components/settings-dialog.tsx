@@ -4,7 +4,6 @@ import {
     Moon,
     PenTool,
     Settings2,
-    Sparkles,
     Sun,
     Terminal,
 } from "lucide-react"
@@ -13,7 +12,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import type React from "react"
 import { useChatEngine } from "@/components/chat/chat-engine"
 import { GitHubIcon } from "@/components/icons/github"
-import { NimiModelConfigPanel } from "@/components/nimi-model-config"
 import { SettingsHeader } from "@/components/settings/settings-header"
 import {
     Dialog,
@@ -448,7 +446,6 @@ export function SettingsDialog() {
     const retryPreferences = useSettingsStore((s) => s.retryPreferences)
 
     const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
-        { id: "models", label: t.tabModels, icon: <Sparkles /> },
         { id: "general", label: t.tabGeneral, icon: <Settings2 /> },
         { id: "drawing", label: t.tabDrawing, icon: <PenTool /> },
         { id: "about", label: t.tabAbout, icon: <Info /> },
@@ -486,39 +483,31 @@ export function SettingsDialog() {
                     <DialogDescription className="sr-only">
                         {t.description}
                     </DialogDescription>
-                    {current.id === "models" ? (
-                        <NimiModelConfigPanel open={open} />
-                    ) : (
-                        <>
-                            <SettingsHeader>
-                                <h2 className="font-semibold">
-                                    {current.label}
-                                </h2>
-                            </SettingsHeader>
-                            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scrollbar-thin">
-                                {preferencesError && (
-                                    <div
-                                        role="alert"
-                                        className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-                                    >
-                                        {preferencesError}{" "}
-                                        <button
-                                            type="button"
-                                            className="font-medium underline"
-                                            onClick={() => {
-                                                void retryPreferences()
-                                            }}
-                                        >
-                                            Retry preferences
-                                        </button>
-                                    </div>
-                                )}
-                                {current.id === "general" && <GeneralTab />}
-                                {current.id === "drawing" && <DrawingTab />}
-                                {current.id === "about" && <AboutTab />}
+                    <SettingsHeader>
+                        <h2 className="font-semibold">{current.label}</h2>
+                    </SettingsHeader>
+                    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 scrollbar-thin">
+                        {preferencesError && (
+                            <div
+                                role="alert"
+                                className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                            >
+                                {preferencesError}{" "}
+                                <button
+                                    type="button"
+                                    className="font-medium underline"
+                                    onClick={() => {
+                                        void retryPreferences()
+                                    }}
+                                >
+                                    {dict.nimi.retryPreferences}
+                                </button>
                             </div>
-                        </>
-                    )}
+                        )}
+                        {current.id === "general" && <GeneralTab />}
+                        {current.id === "drawing" && <DrawingTab />}
+                        {current.id === "about" && <AboutTab />}
+                    </div>
                 </section>
             </DialogContent>
         </Dialog>

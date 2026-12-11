@@ -319,40 +319,11 @@
     flex-direction: column;
     overflow: hidden;
 }
-.nimi-drawing-account {
-    position: relative;
-    z-index: 30;
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--border);
-}
-.nimi-drawing-account:empty {
-    display: none;
-}
-.nimi-drawing-account > div {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-}
 .nimi-drawing-content {
     position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
-}
-.nimi-workspace-bar {
-    position: relative;
-    z-index: 30;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 4px 12px;
-    font-size: 14px;
-    border-bottom: 1px solid var(--border);
 }
 .nimi-drawing-workspace {
     flex: 1;
@@ -377,7 +348,6 @@
     opacity: 0.5;
 }
 @media (max-width: 767px) {
-    .nimi-drawing-account button,
     .nimi-drawing-session:not(:has(.nimi-drawing-content)) button {
         min-height: 44px;
         min-width: 44px;

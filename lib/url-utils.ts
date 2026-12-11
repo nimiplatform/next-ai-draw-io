@@ -62,11 +62,7 @@ async function extractUrlInStaticBrowser(
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (isNetworkFailure(message)) {
-            throw new Error(
-                dict.nimi?.models.includes("模型")
-                    ? "静态托管 Web 端受浏览器跨域（CORS）限制无法直接抓取此网页；请粘贴文本、上传 PDF，或在 Nimi 桌面版中使用网页提取。"
-                    : "Static Web hosting cannot fetch cross-origin pages without CORS permission. Paste the text, attach a PDF, or use the Nimi Desktop app.",
-            )
+            throw new Error(dict.nimi.webPageUnavailable)
         }
         throw new Error(dict.url.failed)
     }
