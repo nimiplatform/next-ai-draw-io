@@ -38,15 +38,13 @@ const hostedConfig = hostedWebViteConfig(
     { root: appRoot, version, production: !isLocal },
 )
 const webConfig = JSON.parse(hostedConfig.define.__NIMI_APP_WEB_CONFIG__)
-let bundleInfoJson = ""
+const hostedAssets = new Map()
 hostedConfig.plugins[0].generateBundle.call({
-    emitFile(file) {
-        if (file.fileName === "nimi-web-bundle.json") {
-            bundleInfoJson = file.source
-        }
+    emitFile({ fileName, source }) {
+        hostedAssets.set(fileName, source)
     },
 })
-if (!bundleInfoJson) {
+if (!hostedAssets.has("nimi-web-bundle.json")) {
     throw new Error("Hosted Web release did not emit nimi-web-bundle.json.")
 }
 
@@ -404,11 +402,11 @@ try {
         return map
     }
 
-    await writeFile(
-        path.join(bundleDir, "nimi-web-bundle.json"),
-        bundleInfoJson,
-        "utf8",
-    )
+    for (const [fileName, source] of hostedAssets) {
+        const destination = path.join(bundleDir, fileName)
+        await mkdir(path.dirname(destination), { recursive: true })
+        await writeFile(destination, source)
+    }
 
     const entries = await verifyStaticLayout(bundleDir)
     for (const [rel, full] of entries) {
@@ -445,7 +443,7 @@ try {
     if (!isLocal) {
         await mkdir(path.dirname(archivePath), { recursive: true })
         await rm(archivePath, { force: true })
-        await packHostedWeb(bundleDir, archivePath)
+        await packHostedWeb(bundleDir, archivePath, { root: appRoot })
     }
 
     // Keep unpacked copy in dist/nimi-web/static for local static-server verification

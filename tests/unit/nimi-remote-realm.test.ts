@@ -75,12 +75,19 @@ it("converts cross-document requests through the installed Vercel adapter and SD
             },
         },
         artifacts: {
-            upload: async (input: { bytes: Uint8Array; mimeType: string }) => {
-                uploads.push(input)
+            uploadStream: async (
+                mimeType: string,
+                chunks: AsyncIterable<Uint8Array>,
+                signal: AbortSignal,
+            ) => {
+                const buffers: Uint8Array[] = []
+                for await (const chunk of chunks) buffers.push(chunk)
+                const bytes = Buffer.concat(buffers)
+                uploads.push({ bytes, mimeType, signal })
                 return {
                     artifactId: "fixture-image",
-                    sizeBytes: input.bytes.length,
-                    mimeType: input.mimeType,
+                    sizeBytes: bytes.length,
+                    mimeType,
                 }
             },
         },
@@ -105,7 +112,13 @@ it("converts cross-document requests through the installed Vercel adapter and SD
         child,
     )
     expect(calls).toHaveLength(1)
-    expect(uploads).toHaveLength(1)
+    expect(uploads).toEqual([
+        {
+            bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+            mimeType: "image/png",
+            signal: expect.any(AbortSignal),
+        },
+    ])
     expect(result.content).toEqual(
         expect.arrayContaining([
             expect.objectContaining({ type: "text", text: "contract fixture" }),

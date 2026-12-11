@@ -68,6 +68,16 @@ export function drawingAI(scope: NimiAppScope): NimiAppScope["client"]["ai"] {
         artifacts: {
             ...ai.artifacts,
             upload: (input) => ai.artifacts.upload(guard(input)),
+            uploadStream: ({ body, mimeType, signal }) => {
+                scope.signal.throwIfAborted()
+                return ai.artifacts.uploadStream({
+                    mimeType,
+                    body: body instanceof Blob ? convert(body) : body,
+                    signal: signal
+                        ? AbortSignal.any([scope.signal, signal])
+                        : scope.signal,
+                })
+            },
         },
     }
 }
