@@ -25,9 +25,9 @@ Use the [Nimi user guide](./NIMI_APP.md) or [中文使用指南](./NIMI_APP.zh-C
 
 ### Develop this edition
 
-Use Node 24.24.0 or newer in the 24.x line and pnpm 10.34.9. The lockfile selects public registry packages. Install with `pnpm install --frozen-lockfile` and enable Developer Mode in a signed-in Nimi Home.
+Use Node 24.24.0 or newer in the 24.x line and pnpm 10.34.9. The lockfile selects public registry packages. Install with `pnpm install --frozen-lockfile` and enable Developer Mode in a signed-in Nimi Home that supports version 2 app manifests.
 
-- Run `pnpm dev` to open the supervised Electron window. Use `pnpm exec nimi-app dev --list-registrations` and `pnpm exec nimi-app dev --resume <selector>` to continue a saved session.
+- On Windows, run `pnpm exec install-electron --no` after installing dependencies to fetch the pinned Electron binary. Then run `pnpm dev` to open the supervised window. Use `pnpm exec nimi-app dev --list-registrations` and `pnpm exec nimi-app dev --resume <selector>` to continue a saved session.
 - Run `pnpm run dev:web` and use the URL printed by the CLI. The Next.js renderer uses `@nimiplatform/app-tools/web` to coordinate the development session.
 - Check changes with `pnpm exec tsc --noEmit`, `pnpm run test:app` and `pnpm exec nimi-app check --storefront --production`. Use `pnpm run build` for Next.js and `pnpm run build:web:release` for hosted Web. The Android build also needs the Android SDK.
 - To check recovery, open a diagram, make a local edit, try an unsupported image, change the model, then compare the saved versions and export the drawing.

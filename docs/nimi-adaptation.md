@@ -238,16 +238,18 @@ All candidate hashes were verified before installation. Candidate files were nev
 
 ## Development and verification
 
-The root project uses pnpm; its own workspace file prevents commands from accidentally adopting a parent workspace. The former npm lock is available in the upstream baseline commit. Core upstream resolved versions were retained: Next 16.2.6, React 19.2.8, AI SDK 6.0.100 and @ai-sdk/react 3.0.102.
+Use the root pnpm workspace and its frozen lockfile. The separate MCP server keeps its own npm lockfile.
 
-`nimi.app.yaml` declares `renderer_origin: http://127.0.0.1:6002` and `host_source_directory: electron`. `.nimi/config/build-profile.yaml` uses `electron-pnpm` with real App-owned test/build commands. Init/sync created no fresh scaffold intent/lock and preserved the Next renderer and Host source.
+The version 2 `nimi.app.yaml` declares the native carrier, its Electron host in `electron` and the renderer at `http://127.0.0.1:6002`. Start a compatible Nimi Home and enable Developer Mode. If Home reports `local-development-project-changed` before opening a window, check that it supports version 2 manifests. Keep the app name in `locales.en.display_name` and retain the current development registration.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm exec install-electron --no
 pnpm run build:electron
 pnpm exec tsc --noEmit
 pnpm run test:app
-pnpm run check
+pnpm exec nimi-app check --production
+pnpm exec nimi-app check --storefront --production
 pnpm dev
 ```
 
