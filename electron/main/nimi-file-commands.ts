@@ -1,6 +1,7 @@
 import { readFile, stat, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import type { NimiElectronCommandHandler } from "@nimiplatform/kit/shell/electron/main"
-import { BrowserWindow, dialog } from "electron"
+import { app, BrowserWindow, dialog } from "electron"
 import { buildAppMenu } from "./app-menu"
 import { setUserLocale } from "./preferences"
 
@@ -8,6 +9,8 @@ export function createAppFileCommands(): Record<
     string,
     NimiElectronCommandHandler
 > {
+    // Several apps can share Electron's system file picker history.
+    const exportFolders = new WeakMap<BrowserWindow, string>()
     return {
         "drawio.locale.set": ({ payload }) => {
             setUserLocale(payload.locale)
@@ -62,10 +65,14 @@ export function createAppFileCommands(): Record<
             )
             if (!window) throw new Error("No active editor window.")
             const result = await dialog.showSaveDialog(window, {
-                defaultPath: input.filename,
+                defaultPath: join(
+                    exportFolders.get(window) ?? app.getPath("downloads"),
+                    input.filename,
+                ),
             })
             if (result.canceled || !result.filePath) return { saved: false }
             await writeFile(result.filePath, bytes)
+            exportFolders.set(window, dirname(result.filePath))
             return { saved: true }
         },
     }
