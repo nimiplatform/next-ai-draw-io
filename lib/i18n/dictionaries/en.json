@@ -594,8 +594,8 @@
         "thanks": "Thanks for the feedback"
     },
     "nimi": {
-        "imageInput": "The selected model does not list the format of {names}. Choose a model with image input using the Nimi button on the side, or remove the image.",
-        "checkModel": "Check the drawing model using the Nimi button on the side, then retry.",
+        "imageInput": "The selected model does not list the format of {names}. Choose a model with image input in Nimi Center, or remove the image.",
+        "checkModel": "Check the drawing model in Nimi Center, then retry.",
         "webPageUnavailable": "The browser could not read this page. Paste its text, attach a PDF, or open the link in the desktop app.",
         "retryPreferences": "Reload preferences",
         "connectTitle": "Opening the drawing workspace…"

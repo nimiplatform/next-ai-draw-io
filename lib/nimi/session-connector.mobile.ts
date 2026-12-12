@@ -1,6 +1,5 @@
 import type { NimiAppSession, NimiShellElement } from "@nimiplatform/app-shell"
 import {
-    DRAWIO_APP_ID,
     ensureShellBootstrap,
     type SessionConnectContext,
     type SessionConnection,
@@ -45,8 +44,6 @@ export async function connectNimiSession({
     registerNimiShellElements()
 
     const shell = document.createElement("nimi-shell") as NimiShellElement
-    shell.setAttribute("app-id", DRAWIO_APP_ID)
-    shell.setAttribute("surface-tone", "auto")
     shell.attachSession(created, { autoStart: false })
     ;(container ?? document.body).prepend(shell)
 

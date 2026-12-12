@@ -17,6 +17,7 @@ import {
 import { DiagramProvider, useDiagram } from "../../contexts/diagram-context"
 import { useSessionManager } from "../../hooks/use-session-manager"
 import { saveExport } from "../../lib/nimi/files"
+import { useVersionsStore } from "../../stores/versions-store"
 
 const state = vi.hoisted(() => ({
     docs: new Map<string, any>(),
@@ -24,6 +25,7 @@ const state = vi.hoisted(() => ({
     query: "",
     listeners: new Set<() => void>(),
     signal: new AbortController().signal,
+    connected: true,
     delay: undefined as Promise<void> | undefined,
     draft: undefined as string | undefined,
     inputDraft: undefined as string | undefined,
@@ -32,6 +34,7 @@ const state = vi.hoisted(() => ({
     writeStarted: false,
     writeFailure: undefined as Error | undefined,
     diagram: undefined as ReturnType<typeof useDiagram> | undefined,
+    engine: undefined as ReturnType<typeof useChatEngine> | undefined,
 }))
 
 vi.mock("next/navigation", async () => {
@@ -60,8 +63,11 @@ vi.mock("@/hooks/use-dictionary", async () => {
 
 vi.mock("@/lib/nimi/client", () => ({
     currentNimiSessionSignal: () => state.signal,
+    availableNimiScope: () =>
+        state.connected ? { signal: state.signal } : null,
+    subscribeNimiScope: () => () => {},
     currentNimiIdentityKey: () => "test-identity",
-    isNimiRuntimeConnected: () => true,
+    isNimiRuntimeConnected: () => state.connected,
 }))
 
 vi.mock("@/lib/nimi/remote-workspace", () => ({
@@ -133,6 +139,8 @@ const xml =
     '<mxfile><diagram id="page" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="Original" vertex="1" parent="1"><mxGeometry x="10" y="10" width="100" height="40" as="geometry"/></mxCell><mxCell id="b" value="Second node" vertex="1" parent="1"><mxGeometry x="160" y="10" width="100" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
 
 beforeEach(() => {
+    state.connected = true
+    state.signal = new AbortController().signal
     state.docs.clear()
     state.writes = []
     state.query = ""
@@ -187,8 +195,12 @@ afterEach(() => {
 function EngineHarness() {
     state.diagram = useDiagram()
     const engine = useChatEngine()
+    state.engine = engine
     return (
         <div>
+            <button type="button" onClick={() => void engine.submit()}>
+                Send prompt
+            </button>
             <button type="button" onClick={() => void engine.newChat()}>
                 Next AI Drawio
             </button>
@@ -256,6 +268,84 @@ function thumbnail(rawXml: string) {
             .replace(/>/g, "&gt;")
     return `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" content="${content}"/>`)}`
 }
+
+it("keeps a typed prompt when the connection drops before submit", async () => {
+    mount()
+    const input = screen.getByLabelText("Prompt") as HTMLInputElement
+    fireEvent.change(input, { target: { value: "Keep this sketch" } })
+    state.connected = false
+    await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Send prompt" }))
+    })
+    expect(input.value).toBe("Keep this sketch")
+    expect(state.inputDraft).toBe("Keep this sketch")
+})
+
+it.each(["regenerate", "edit", "retry"] as const)(
+    "keeps the canvas and history when %s loses its original connection during export",
+    async (action) => {
+        state.query = "session=original"
+        const saved = state.docs.get("original")
+        saved.xmlSnapshots = [[0, xml.replace("Original", "Before answer")]]
+        saved.versions = [
+            { id: "answer", number: 1, turnIndex: 0, xml, svg: "" },
+        ]
+        saved.diagramXml = xml.replace("Original", "Manual edit")
+        const original = new AbortController()
+        state.signal = original.signal
+        mount()
+        await waitFor(() =>
+            expect(screen.getByTestId("messages").textContent).toContain(
+                "Original answer",
+            ),
+        )
+        const load = vi.fn()
+        const exportDiagram = vi.fn()
+        diagram().drawioRef.current = { load, exportDiagram } as any
+        act(() => {
+            diagram().onDrawioLoad()
+            diagram().onDrawioLoad()
+        })
+        load.mockClear()
+        const versions = useVersionsStore.getState().versions
+        const invoke = () => {
+            const engine = state.engine
+            if (!engine) throw new Error("Missing chat engine")
+            if (action === "edit") return engine.editMessage(0, "New draft")
+            if (action === "retry") return engine.retryLastMessage()
+            return engine.regenerate(1)
+        }
+        state.connected = false
+        await act(async () => {
+            await invoke()
+        })
+        expect(exportDiagram).not.toHaveBeenCalled()
+        state.connected = true
+        await act(async () => {
+            const pending = invoke()
+            const message = exportDiagram.mock.calls[0][0]
+            original.abort()
+            state.signal = new AbortController().signal
+            diagram().handleDiagramExport({
+                event: "export",
+                format: message.format,
+                message,
+                data: thumbnail(saved.diagramXml),
+                xml: saved.diagramXml,
+            })
+            const result = await pending
+            if (action === "edit") expect(result).toBe(false)
+        })
+        expect(load).not.toHaveBeenCalled()
+        expect(useVersionsStore.getState().versions).toBe(versions)
+        expect(screen.getByTestId("messages").textContent).toContain(
+            "Original answer",
+        )
+        expect(screen.getByTestId("messages").textContent).not.toContain(
+            "New draft",
+        )
+    },
+)
 
 it("does not let an in-flight thumbnail autosave overwrite a newer explicit save in the same session", async () => {
     state.query = "session=original"

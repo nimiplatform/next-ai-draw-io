@@ -18,6 +18,7 @@ import {
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
 } from "react"
 import { toast } from "sonner"
 import type { ValidationState } from "@/components/chat/ValidationCard"
@@ -56,8 +57,10 @@ import { formatMessage } from "@/lib/i18n/utils"
 import { isLookupTool } from "@/lib/lookup-tools"
 import { nimiAIFetch } from "@/lib/nimi/ai-fetch"
 import {
+    availableNimiScope,
     currentNimiSessionSignal,
     isNimiRuntimeConnected,
+    subscribeNimiScope,
 } from "@/lib/nimi/client"
 import { readDocument, writeDocument } from "@/lib/nimi/documents"
 import { saveExport } from "@/lib/nimi/files"
@@ -285,11 +288,17 @@ function setUrlSession(id: string | null) {
     )
 }
 
+function activeDrawingSignal() {
+    const signal = availableNimiScope()?.signal
+    return signal && !signal.aborted ? signal : null
+}
+
 export interface ChatEngine {
     messages: ChatUIMessage[]
     status: ChatStatus
     error: Error | undefined
     isBusy: boolean
+    connected: boolean
     /** The chat on screen is being left (saved, then another one shown) */
     isLeaving: boolean
     setMessages: (messages: ChatUIMessage[]) => void
@@ -306,7 +315,7 @@ export interface ChatEngine {
 
     /** Whether the message was sent */
     submit: () => Promise<boolean>
-    improveWithSuggestions: (feedback: string) => Promise<void>
+    improveWithSuggestions: (feedback: string) => Promise<boolean>
     regenerate: (messageIndex: number) => Promise<void>
     retryLastMessage: () => Promise<void>
     /** False when nothing was sent (another answer is being prepared) */
@@ -952,6 +961,11 @@ export function ChatEngineProvider({
         return true
     }
 
+    const connected = !!useSyncExternalStore(
+        subscribeNimiScope,
+        activeDrawingSignal,
+        () => null,
+    )
     const isBusy = status === "streaming" || status === "submitted"
     // isBusy of the latest render, for code that runs after an await
     const busyRef = useRef(isBusy)
@@ -1698,9 +1712,15 @@ export function ChatEngineProvider({
         parts: any[],
         selectedCells: MessageSelection = [],
         generation = getChatGeneration(),
+        signal = activeDrawingSignal(),
     ): Promise<boolean> => {
+        if (!signal) return false
         const chartXml = formatXML(await fetchDiagramXml())
-        if (getChatGeneration() !== generation || leavingRef.current) {
+        if (
+            activeDrawingSignal() !== signal ||
+            getChatGeneration() !== generation ||
+            leavingRef.current
+        ) {
             return false
         }
         const turnIndex = messagesRef.current.length
@@ -1817,6 +1837,8 @@ export function ChatEngineProvider({
 
         // Another chat can come on screen while the attachments are read or
         // the diagram exports (browser back or forward): then nothing is sent
+        const signal = activeDrawingSignal()
+        if (!signal) return false
         const generation = getChatGeneration()
         const sentFiles = files
         const sentUrls = urlData
@@ -1827,7 +1849,10 @@ export function ChatEngineProvider({
             // The backend only reads the first text part, so combine them
             const userText = await processFilesAndAppendContent(text, parts)
             parts.unshift({ type: "text", text: userText })
-            if (getChatGeneration() === generation) {
+            if (
+                activeDrawingSignal() === signal &&
+                getChatGeneration() === generation
+            ) {
                 // Clear right away, so text typed while the diagram exports
                 // is kept
                 clearComposer()
@@ -1835,6 +1860,7 @@ export function ChatEngineProvider({
                     parts,
                     chatSelection,
                     generation,
+                    signal,
                 )
             }
         } catch (error) {
@@ -1895,12 +1921,14 @@ export function ChatEngineProvider({
     }
 
     const improveWithSuggestions = async (feedback: string) => {
-        if (!canStartTurn()) return
+        if (!canStartTurn()) return false
         noteAction("improve diagram")
         // Like submit: the diagram export comes first
         preparingSendRef.current = true
         try {
-            await sendWithCurrentDiagram([{ type: "text", text: feedback }])
+            return await sendWithCurrentDiagram([
+                { type: "text", text: feedback },
+            ])
         } catch (error) {
             console.error("Error fetching chart data:", error)
             toastUnexpectedError(
@@ -1911,6 +1939,7 @@ export function ChatEngineProvider({
         } finally {
             preparingSendRef.current = false
         }
+        return false
     }
 
     // Snapshots of the messages after this one go with them
@@ -1923,6 +1952,8 @@ export function ChatEngineProvider({
     // Send the user message at index again with these parts, from the
     // diagram it was sent with
     const rerunFrom = async (index: number, parts: any[]): Promise<boolean> => {
+        const signal = activeDrawingSignal()
+        if (!signal) return false
         const savedXml = xmlSnapshotsRef.current.get(index)
         if (!savedXml) {
             console.error("No saved XML snapshot for message index:", index)
@@ -1980,6 +2011,7 @@ export function ChatEngineProvider({
                         preparingSendRef.current = false
                     })
                     if (
+                        activeDrawingSignal() !== signal ||
                         getChatGeneration() !== generation ||
                         leavingRef.current
                     ) {
@@ -2096,6 +2128,8 @@ export function ChatEngineProvider({
      */
     const retryLastMessage = async () => {
         if (!canStartTurn()) return
+        const signal = activeDrawingSignal()
+        if (!signal) return
         noteAction("retry")
         const index = messagesRef.current.map((m) => m.role).lastIndexOf("user")
         if (index < 0) return
@@ -2107,7 +2141,11 @@ export function ChatEngineProvider({
             const chartXml = formatXML(await fetchDiagramXml())
             // Another chat came on screen meanwhile (browser back/forward),
             // or this one is being left
-            if (getChatGeneration() !== generation || leavingRef.current) {
+            if (
+                activeDrawingSignal() !== signal ||
+                getChatGeneration() !== generation ||
+                leavingRef.current
+            ) {
                 return
             }
             dropLaterSnapshots(index)
@@ -2498,6 +2536,7 @@ export function ChatEngineProvider({
         status,
         error,
         isBusy,
+        connected,
         isLeaving,
         setMessages: setMessages as (messages: ChatUIMessage[]) => void,
         stop: handleStop,

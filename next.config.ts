@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
+import {
+    parseAppManifestV2,
+    projectShellBootstrapFromManifest,
+} from "@nimiplatform/app-tools/vite"
 import { readWebDevelopment } from "@nimiplatform/app-tools/web"
 import type { NextConfig } from "next"
-import { parse } from "yaml"
 import packageJson from "./package.json"
 import { readMobileAccess } from "./scripts/mobile-config.mjs"
 
@@ -18,6 +21,7 @@ const releaseVersion =
     process.env.NIMI_WEB_RELEASE_VERSION || packageJson.version
 const releasePrefix = staticExport ? `/_releases/${releaseVersion}` : ""
 
+const manifest = parseAppManifestV2(readFileSync("nimi.app.yaml", "utf8"))
 const web =
     isRemoteCarrier && !staticExport
         ? process.env.NIMI_WEB_LOCAL_DEV === "1"
@@ -26,7 +30,7 @@ const web =
                       process.env.NIMI_DRAWIO_LOCAL_CONFIG ?? "null",
                   ),
               }
-            : readWebDevelopment(parse(readFileSync("nimi.app.yaml", "utf8")))
+            : readWebDevelopment(manifest)
         : null
 
 const webConfigJson = staticExport
@@ -34,6 +38,30 @@ const webConfigJson = staticExport
     : web
       ? JSON.stringify(web.config)
       : ""
+
+const locales = manifest.locales as Record<
+    string,
+    { display_name: string; summary: string }
+>
+const shellBootstraps = Object.fromEntries(
+    Object.entries(locales).map(([language, locale]) => [
+        language,
+        projectShellBootstrapFromManifest(
+            { ...manifest, ...locale },
+            {
+                ...(carrier === "web" ? web?.config : {}),
+                carrier:
+                    carrier === "desktop"
+                        ? "native"
+                        : carrier === "web"
+                          ? "hosted-web"
+                          : "mobile",
+                iconUrl: "/favicon-512x512.png",
+                introductionUrl: `/apps/${manifest.public_slug}`,
+            },
+        ),
+    ]),
+)
 
 const connectorFile =
     carrier === "desktop"
@@ -72,6 +100,7 @@ const nextConfig: NextConfig = {
         NEXT_PUBLIC_NIMI_DRAWIO_STATIC_EXPORT: staticExport ? "1" : "",
         NEXT_PUBLIC_NIMI_WEB_ASSET_PREFIX: releasePrefix,
         NEXT_PUBLIC_NIMI_WEB_CONFIG: webConfigJson,
+        NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAPS: JSON.stringify(shellBootstraps),
         NEXT_PUBLIC_NIMI_MOBILE_CONFIG:
             carrier === "mobile" && process.env.NIMI_DEV_REALM === "local"
                 ? JSON.stringify(readMobileAccess("local"))

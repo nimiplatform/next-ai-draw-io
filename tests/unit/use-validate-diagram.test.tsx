@@ -6,14 +6,17 @@ import { useValidateDiagram } from "@/hooks/use-validate-diagram"
 import type { Dictionary } from "@/lib/i18n/dictionaries"
 import en from "@/lib/i18n/dictionaries/en.json"
 import zh from "@/lib/i18n/dictionaries/zh.json"
+import * as nimi from "@/lib/nimi/ai-fetch"
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+})
 
 const answer = (status: number, body: unknown) =>
-    vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => Response.json(body, { status })),
-    )
+    vi
+        .spyOn(nimi, "nimiAIFetch")
+        .mockImplementation(async () => Response.json(body, { status }))
 
 const validate = (dictionary: unknown = en) =>
     renderHook(() => useValidateDiagram(), {
@@ -24,7 +27,13 @@ const validate = (dictionary: unknown = en) =>
         ),
     }).result.current.validate("data:image/png;base64,AA")
 
-it("gives the server's result", async () => {
+it("does not post a screenshot to the Next server when disconnected", async () => {
+    vi.stubGlobal("fetch", vi.fn())
+    await expect(validate()).rejects.toThrow("Nimi Runtime is not connected")
+    expect(fetch).not.toHaveBeenCalled()
+})
+
+it("gives the connected model's result", async () => {
     const result = { valid: true, issues: [], suggestions: [] }
     answer(200, result)
     expect(await validate()).toEqual(result)

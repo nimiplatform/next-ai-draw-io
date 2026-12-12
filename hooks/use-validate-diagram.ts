@@ -8,7 +8,6 @@ import { useCallback, useEffect, useRef } from "react"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { getApiEndpoint } from "@/lib/base-path"
 import { nimiAIFetch } from "@/lib/nimi/ai-fetch"
-import { isNimiRuntimeConnected } from "@/lib/nimi/client"
 import {
     type ValidationResult,
     ValidationResultSchema,
@@ -41,9 +40,8 @@ export function useValidateDiagram() {
             controllerRef.current?.abort()
             const controller = new AbortController()
             controllerRef.current = controller
-            const requestFetch = isNimiRuntimeConnected() ? nimiAIFetch : fetch
             try {
-                const res = await requestFetch(
+                const res = await nimiAIFetch(
                     getApiEndpoint("/api/validate-diagram"),
                     {
                         method: "POST",

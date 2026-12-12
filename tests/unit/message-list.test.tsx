@@ -75,6 +75,7 @@ function setEngine(messages: object[], overrides: object = {}) {
         messages,
         status: "ready",
         isBusy: false,
+        connected: true,
         // Messages of a saved chat: shown without the entry animation
         loadedMessageIdsRef: {
             current: new Set(messages.map((m: any) => m.id)),
@@ -156,6 +157,31 @@ describe("MessageList", () => {
         ])
         const cutOff = render(list())
         expect(cutOff.getByRole("button", regenerate)).toBeTruthy()
+    })
+
+    it("keeps the edit box while offline and blocks sending, retries and regeneration", () => {
+        const question = user("u1", "Question")
+        const messages = [question, assistant("a1", [text("Answer")])]
+        setEngine(messages)
+        const view = render(list())
+        fireEvent.click(view.getByRole("button", { name: "Edit message" }))
+        fireEvent.change(view.getByRole("textbox"), {
+            target: { value: "Offline draft" },
+        })
+        setEngine(messages, { connected: false })
+        view.rerender(list())
+        expect(view.getByDisplayValue("Offline draft")).toBeTruthy()
+        expect(
+            view
+                .getByRole("button", { name: "Save & submit" })
+                .hasAttribute("disabled"),
+        ).toBe(true)
+        expect(
+            view.queryByRole("button", { name: "Regenerate response" }),
+        ).toBeNull()
+        setEngine([question, notice("n1", "Unavailable")], { connected: false })
+        view.rerender(list())
+        expect(view.queryByRole("button", { name: "Retry" })).toBeNull()
     })
 
     it("shows a table the answer wrote as a table", () => {

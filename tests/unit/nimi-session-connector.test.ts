@@ -17,8 +17,21 @@ describe("Nimi session connector and carrier isolation", () => {
         waitForNimiShellMock.mockReset()
     })
 
-    it("builds shell bootstrap with auth-required accessMode and declared main slot", () => {
+    it("projects the manifest into the desktop shell in each language", async () => {
+        vi.stubEnv("NIMI_DRAWIO_CARRIER", "desktop")
+        const { default: config } = await import("../../next.config")
+        vi.stubEnv(
+            "NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAPS",
+            config.env?.NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAPS,
+        )
+        const manifest = parse(readFileSync("nimi.app.yaml", "utf8"))
+        const localized = buildDrawioShellBootstrap("zh", "https://nimi.ai")
+        expect(localized.description).toBe(manifest.locales.zh.summary)
+        expect(localized.officialWebBaseUrl).toBe("https://nimi.ai")
         const bootstrap = buildDrawioShellBootstrap("en")
+        expect(bootstrap.appId).toBe(manifest.app_id)
+        expect(bootstrap.description).toBe(manifest.locales.en.summary)
+        expect(bootstrap.carrier).toBe("native")
         expect(bootstrap.accessMode).toBe("auth-required")
         expect(bootstrap.surfaceTone).toBe("auto")
         expect(bootstrap.aiSlots).toEqual([

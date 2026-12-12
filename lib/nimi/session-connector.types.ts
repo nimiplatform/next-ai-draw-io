@@ -1,19 +1,7 @@
 import type {
     NimiAppSession,
-    NimiDeclaredAiSlot,
     NimiShellBootstrap,
 } from "@nimiplatform/app-shell"
-
-export const DRAWIO_APP_ID = "io.github.nimiplatform.next-ai-draw-io"
-
-export const DRAWIO_AI_SLOTS: readonly NimiDeclaredAiSlot[] = [
-    {
-        slotId: "main",
-        capabilityContract: "text.generate",
-        label: "Diagram Model",
-        required: true,
-    },
-]
 
 export interface SessionConnectContext {
     container: HTMLDivElement | null
@@ -30,21 +18,14 @@ export interface SessionConnection {
 
 export function buildDrawioShellBootstrap(
     language: "zh" | "en",
-    overrides?: Partial<NimiShellBootstrap>,
+    officialWebBaseUrl?: string,
 ): NimiShellBootstrap {
+    const raw = process.env.NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAPS
+    if (!raw) throw new Error("Missing drawing shell configuration.")
+    const projected: Record<string, NimiShellBootstrap> = JSON.parse(raw)
     return {
-        appId: DRAWIO_APP_ID,
-        displayName: "Next AI Draw.io",
-        description:
-            language === "zh"
-                ? "描述流程或上传文档，生成、编辑和导出流程图。"
-                : "Describe a process or attach a document, then edit and export the resulting diagram.",
-        iconUrl: "/favicon-512x512.png",
-        introductionUrl: "/apps/next-ai-draw-io",
-        surfaceTone: "auto",
-        accessMode: "auth-required",
-        aiSlots: DRAWIO_AI_SLOTS,
-        ...overrides,
+        ...projected[language],
+        ...(officialWebBaseUrl ? { officialWebBaseUrl } : {}),
     }
 }
 
@@ -54,10 +35,7 @@ export function ensureShellBootstrap(
     officialWebBaseUrl?: string,
 ): HTMLScriptElement | null {
     if (doc.getElementById("nimi-shell-bootstrap")) return null
-    const bootstrap = buildDrawioShellBootstrap(
-        language,
-        officialWebBaseUrl ? { officialWebBaseUrl } : undefined,
-    )
+    const bootstrap = buildDrawioShellBootstrap(language, officialWebBaseUrl)
     const script = doc.createElement("script")
     script.id = "nimi-shell-bootstrap"
     script.type = "application/json"

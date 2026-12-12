@@ -1,14 +1,8 @@
-import type { NimiShellBootstrap } from "@nimiplatform/app-shell"
+import {
+    DEV_SHELL_JS_PATH,
+    serializeSafeJsonForScript,
+} from "@nimiplatform/app-tools/web"
 import { buildDrawioShellBootstrap } from "@/lib/nimi/session-connector.types"
-
-function serializeSafeJsonForScript(value: unknown): string {
-    return JSON.stringify(value)
-        .replace(/</gu, "\\u003c")
-        .replace(/>/gu, "\\u003e")
-        .replace(/&/gu, "\\u0026")
-        .replace(/\u2028/gu, "\\u2028")
-        .replace(/\u2029/gu, "\\u2029")
-}
 
 export function NimiDevShellHead({ language }: { language: "zh" | "en" }) {
     if (
@@ -18,21 +12,7 @@ export function NimiDevShellHead({ language }: { language: "zh" | "en" }) {
         return null
     }
 
-    const rawConfig = process.env.NEXT_PUBLIC_NIMI_WEB_CONFIG
-    if (!rawConfig) return null
-
-    let parsed: Partial<NimiShellBootstrap>
-    try {
-        parsed = JSON.parse(rawConfig) as Partial<NimiShellBootstrap>
-    } catch {
-        return null
-    }
-
-    const bootstrap = buildDrawioShellBootstrap(language, {
-        ...parsed,
-        accessMode: "auth-required",
-        surfaceTone: "auto",
-    })
+    const bootstrap = buildDrawioShellBootstrap(language)
 
     return (
         <>
@@ -43,7 +23,7 @@ export function NimiDevShellHead({ language }: { language: "zh" | "en" }) {
                     __html: serializeSafeJsonForScript(bootstrap),
                 }}
             />
-            <script type="module" src="/__nimi/shell/dev/shell.js" />
+            <script type="module" src={DEV_SHELL_JS_PATH} />
         </>
     )
 }

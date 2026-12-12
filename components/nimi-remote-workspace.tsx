@@ -192,10 +192,6 @@ function WorkspaceFrame({
                     }
                     owner.chooseFiles(input, kind, scope)
                 },
-                openModelDrawer() {
-                    guard()
-                    getNimiShell()?.openModelDrawer("main")
-                },
                 onModelChange(listener) {
                     guard()
                     const shell = getNimiShell()

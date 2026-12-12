@@ -13,7 +13,6 @@ export interface DrawingWorkspace {
     writeDraft(key: string, value: unknown): void
     chooseFiles(input: HTMLInputElement, kind: string): void
     saveFile(blob: Blob, filename: string): Promise<"saved" | "cancelled">
-    openModelDrawer(): void
     onModelChange(listener: () => void): () => void
 }
 

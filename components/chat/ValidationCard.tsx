@@ -35,11 +35,13 @@ export interface ValidationState {
 
 interface ValidationCardProps {
     state: ValidationState
-    onImproveWithSuggestions: (feedback: string) => void
+    connected: boolean
+    onImproveWithSuggestions: (feedback: string) => Promise<boolean>
 }
 
 export function ValidationCard({
     state,
+    connected,
     onImproveWithSuggestions,
 }: ValidationCardProps) {
     const dict = useDictionary()
@@ -79,10 +81,15 @@ export function ValidationCard({
         return lines.join("\n")
     }
 
-    const handleImproveClick = () => {
+    const handleImproveClick = async () => {
         if (!state.result) return
-        setHasRequestedImprovement(true)
-        onImproveWithSuggestions(generateImprovementFeedback(state.result))
+        if (
+            await onImproveWithSuggestions(
+                generateImprovementFeedback(state.result),
+            )
+        ) {
+            setHasRequestedImprovement(true)
+        }
     }
 
     // Check if we should show the improve button
@@ -285,6 +292,7 @@ export function ValidationCard({
                         <>
                             <button
                                 type="button"
+                                disabled={!connected}
                                 onClick={handleImproveClick}
                                 className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-primary bg-primary/10 hover:bg-primary/20 rounded-lg transition-colors"
                             >

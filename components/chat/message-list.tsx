@@ -232,7 +232,7 @@ function UserMessage({
         setEditing(true)
     }
     const submitEdit = async () => {
-        if (!editText.trim()) return
+        if (!engine.connected || !editText.trim()) return
         // Kept open, with its text, when it could not go now
         if (await engine.editMessage(index, editText.trim())) setEditing(false)
     }
@@ -271,7 +271,7 @@ function UserMessage({
                     <button
                         type="button"
                         onClick={submitEdit}
-                        disabled={!editText.trim()}
+                        disabled={!engine.connected || !editText.trim()}
                         className="h-7 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-40"
                     >
                         {dict.chat.saveAndSubmit}
@@ -583,6 +583,7 @@ function AssistantMessage({
                                 validationState && (
                                     <ValidationCard
                                         state={validationState}
+                                        connected={engine.connected}
                                         onImproveWithSuggestions={
                                             engine.improveWithSuggestions
                                         }
@@ -612,14 +613,16 @@ function AssistantMessage({
                             label={dict.chat.copyResponse}
                         />
                     )}
-                    {isLastAssistant && !isCachedExample && (
-                        <ActionButton
-                            label={dict.chat.regenerate}
-                            onClick={() => engine.regenerate(index)}
-                        >
-                            <RotateCcw />
-                        </ActionButton>
-                    )}
+                    {engine.connected &&
+                        isLastAssistant &&
+                        !isCachedExample && (
+                            <ActionButton
+                                label={dict.chat.regenerate}
+                                onClick={() => engine.regenerate(index)}
+                            >
+                                <RotateCcw />
+                            </ActionButton>
+                        )}
                     <ActionButton
                         label={dict.chat.goodResponse}
                         active={feedback === "good"}
@@ -1108,6 +1111,7 @@ export function MessageList() {
                 // On the newest notice: it sends the last question again
                 const onRetry =
                     index === messages.length - 1 &&
+                    engine.connected &&
                     !engine.isBusy &&
                     lastUserIndex >= 0
                         ? engine.retryLastMessage
@@ -1131,8 +1135,18 @@ export function MessageList() {
                                 openModelConfig={!!notice.openModelConfig}
                                 onOpenModelConfig={() => {
                                     const workspace = currentDrawingWorkspace()
-                                    if (workspace) workspace.openModelDrawer()
-                                    else getNimiShell()?.openModelDrawer("main")
+                                    if (workspace?.android)
+                                        workspace
+                                            .getScope()
+                                            ?.signal.throwIfAborted()
+                                    getNimiShell(
+                                        workspace
+                                            ? window.parent.document
+                                            : document,
+                                    )?.openCenter({
+                                        section: "models",
+                                        slotId: "main",
+                                    })
                                 }}
                                 onRetry={onRetry}
                                 onReport={

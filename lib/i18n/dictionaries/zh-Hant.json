@@ -594,8 +594,8 @@
         "thanks": "謝謝您的回饋"
     },
     "nimi": {
-        "imageInput": "目前的模型未列出 {names} 的圖片格式。可用側邊的 Nimi 按鈕選擇支援圖片的模型，或移除圖片。",
-        "checkModel": "請用側邊的 Nimi 按鈕檢查繪圖模型，然後重試。",
+        "imageInput": "目前的模型未列出 {names} 的圖片格式。可在 Nimi 中心選擇支援圖片的模型，或移除圖片。",
+        "checkModel": "請在 Nimi 中心檢查繪圖模型，然後重試。",
         "webPageUnavailable": "瀏覽器無法讀取這個網頁。請貼上內文、附加 PDF，或在桌面版中匯入連結。",
         "retryPreferences": "重新載入偏好設定",
         "connectTitle": "正在開啟畫布…"
