@@ -1,5 +1,6 @@
 # 0.4.24 — Diagram editing and model setup
 
+- Switch models during an editing session and keep working on the same diagram with its previous changes and conversation intact.
 - Choose a drawing model in Nimi Center without leaving the canvas. A connection change no longer starts a second generation automatically.
 - Each desktop diagram window remembers its own export folder.
 - Includes the upstream 0.5.2 editor and bundled draw.io v32.0.2, with version comparisons, selection-based prompts and automatic layouts.
