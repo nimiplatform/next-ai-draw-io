@@ -346,9 +346,22 @@ try {
                 const attrs = match[1] ?? ""
                 const body = match[2] ?? ""
                 const hasSrc = /\bsrc\s*=/iu.test(attrs)
-                const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/iu.exec(attrs)
-                const rawType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? "").trim().toLowerCase()
-                const isDataScript = rawType === "application/json" || rawType === "application/ld+json" || rawType === "importmap"
+                const typeMatch =
+                    /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/iu.exec(
+                        attrs,
+                    )
+                const rawType = (
+                    typeMatch?.[1] ??
+                    typeMatch?.[2] ??
+                    typeMatch?.[3] ??
+                    ""
+                )
+                    .trim()
+                    .toLowerCase()
+                const isDataScript =
+                    rawType === "application/json" ||
+                    rawType === "application/ld+json" ||
+                    rawType === "importmap"
                 if (hasSrc || isDataScript || !body.trim()) {
                     continue
                 }
@@ -358,7 +371,10 @@ try {
                     )
                 }
                 await mkdir(inlineDir, { recursive: true })
-                const digest = createHash("sha256").update(body, "utf8").digest("hex").slice(0, 16)
+                const digest = createHash("sha256")
+                    .update(body, "utf8")
+                    .digest("hex")
+                    .slice(0, 16)
                 const scriptRel = `_releases/${version}/inline/${digest}.js`
                 await writeFile(path.join(bundleDir, scriptRel), body, "utf8")
                 rewritten.push(html.slice(lastIndex, start))
@@ -429,9 +445,22 @@ try {
                 }
                 continue
             }
-            const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/iu.exec(attrs)
-            const rawType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? "").trim().toLowerCase()
-            const isDataScript = rawType === "application/json" || rawType === "application/ld+json" || rawType === "importmap"
+            const typeMatch =
+                /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/iu.exec(
+                    attrs,
+                )
+            const rawType = (
+                typeMatch?.[1] ??
+                typeMatch?.[2] ??
+                typeMatch?.[3] ??
+                ""
+            )
+                .trim()
+                .toLowerCase()
+            const isDataScript =
+                rawType === "application/json" ||
+                rawType === "application/ld+json" ||
+                rawType === "importmap"
             if (!isDataScript && body.trim()) {
                 throw new Error(
                     `Executable inline <script> remaining in ${rel} (blocked by Hosted Web CSP script-src 'self')`,
