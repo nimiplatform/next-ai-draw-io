@@ -60,10 +60,39 @@ export function drawingChatError(error: unknown) {
     return { error: message }
 }
 
+// Old provider continuations belong to their original model. Project a new
+// request without mutating the saved chat, diagram snapshots or tool results.
+export function drawingHistoryForRevision(
+    messages: ChatUIMessage[],
+    revision: string,
+): ChatUIMessage[] {
+    return messages.map((message) => {
+        if (
+            message.role !== "assistant" ||
+            message.metadata?.nimiModelRevision === revision
+        ) {
+            return message
+        }
+        const parts = message.parts
+            .filter((part) => part.type !== "reasoning")
+            .map((part) => {
+                const copy = { ...part }
+                if ("providerMetadata" in copy) delete copy.providerMetadata
+                if ("callProviderMetadata" in copy)
+                    delete copy.callProviderMetadata
+                if ("resultProviderMetadata" in copy)
+                    delete copy.resultProviderMetadata
+                return copy
+            })
+        return { ...message, parts }
+    })
+}
+
 export async function createDiagramChatResponse(
     request: Request,
     model: LanguageModel,
     sessionSignal: AbortSignal,
+    revision: string,
 ): Promise<Response> {
     const body = (await request.json()) as {
         messages: ChatUIMessage[]
@@ -92,7 +121,7 @@ export async function createDiagramChatResponse(
     const system = `${instructions}${customSystemMessage ? `\n\n## Custom Instructions\n${customSystemMessage}` : ""}\n\nWrite your reply in the language of the user's own words in their latest message, not in the language of the diagram, attached files or the canvas notes in square brackets.`
 
     // Filter App status/error system rows and cancelled partial tool inputs
-    const cleaned = body.messages
+    const cleaned = drawingHistoryForRevision(body.messages, revision)
         .filter((message) => (message.role as string) !== "system")
         .map((message) => ({
             ...message,
@@ -189,6 +218,8 @@ export async function createDiagramChatResponse(
     })
     return result.toUIMessageStreamResponse({
         sendReasoning: true,
+        messageMetadata: ({ part }) =>
+            part.type === "start" ? { nimiModelRevision: revision } : undefined,
         onError: (error) => JSON.stringify(drawingChatError(error)),
     })
 }

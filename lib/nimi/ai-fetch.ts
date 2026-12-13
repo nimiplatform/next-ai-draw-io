@@ -1,5 +1,5 @@
 import { createNimiLocalAppVercelLanguageModel } from "@nimiplatform/sdk-adapter-vercel-ai"
-import { currentNimiScope, drawingAI } from "./client"
+import { currentNimiScope, drawingAI, toSdkInput } from "./client"
 import {
     createDiagramChatResponse,
     createDiagramValidationResponse,
@@ -15,14 +15,24 @@ export const nimiAIFetch: typeof fetch = async (input, init) => {
     if (url.origin !== window.location.origin || request.method !== "POST") {
         throw new Error("Unsupported drawing AI request.")
     }
-    const model = createNimiLocalAppVercelLanguageModel({
-        ai: drawingAI(scope),
-        slotId: "main",
-        executionMode: "sync",
-    })
     try {
+        const slotId = "main"
+        const { revision } = await scope.client.aiConfig.get(
+            toSdkInput({ slotId }),
+        )
+        scope.signal.throwIfAborted()
+        const model = createNimiLocalAppVercelLanguageModel({
+            ai: drawingAI(scope),
+            selection: { slotId, expectedRevision: revision },
+            executionMode: "sync",
+        })
         if (url.pathname.endsWith("/api/chat"))
-            return await createDiagramChatResponse(request, model, scope.signal)
+            return await createDiagramChatResponse(
+                request,
+                model,
+                scope.signal,
+                revision,
+            )
         if (url.pathname.endsWith("/api/validate-diagram"))
             return await createDiagramValidationResponse(
                 request,

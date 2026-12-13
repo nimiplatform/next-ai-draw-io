@@ -26,6 +26,8 @@ export interface ReplyUsage {
 }
 
 export interface ChatMessageMetadata {
+    /** The main slot revision that produced this answer and its tool calls. */
+    nimiModelRevision?: string
     /** On a user message: what it told the model about the canvas */
     diagram?: MessageDiagram
     selectedCells?: MessageSelection
