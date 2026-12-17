@@ -145,22 +145,18 @@ metadata:
             description: 通过 Nimi AI 选用支持工具调用的本地或云端模型，对话与模板保存在你的主 PC 私有空间，支持导出 .drawio、PNG 与 SVG。
     media:
       capsule_wide:
-        default: assets/storefront/cover-en.webp
-        locales:
-          zh: assets/storefront/cover-zh.webp
+        default: assets/storefront/flowchart.webp
         alt:
-          en: Next AI Draw.io drawing workspace
-          zh: Next AI Draw.io 绘图工作区
+          en: Next AI Draw.io beside an isometric flowchart with a teal branching node.
+          zh: Next AI Draw.io 字样旁，立体流程图以青色分支节点为中心。
       hero_banner:
-        default: assets/storefront/hero-en.webp
-        locales:
-          zh: assets/storefront/hero-zh.webp
+        default: assets/storefront/diagram-network.webp
         alt:
-          en: Next AI Draw.io with a generated diagram
-          zh: Next AI Draw.io 与生成的流程图
+          en: A diagram connects documents, a database and an envelope to the Next AI Draw.io emblem.
+          zh: 流程图中的连线将文档、数据库和信封连接到 Next AI Draw.io 标志。
         focal_point:
-          x: 0.5
-          y: 0.52
+          x: 0.7
+          y: 0.45
       showcase:
         - id: coffee-workflow
           kind: poster
