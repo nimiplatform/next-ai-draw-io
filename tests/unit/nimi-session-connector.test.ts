@@ -32,7 +32,7 @@ describe("Nimi session connector and carrier isolation", () => {
         expect(bootstrap.appId).toBe(manifest.app_id)
         expect(bootstrap.description).toBe(manifest.locales.en.summary)
         expect(bootstrap.carrier).toBe("native")
-        expect(bootstrap.accessMode).toBe("auth-required")
+        expect(bootstrap.accessMode).toBe("guest-preview")
         expect(bootstrap.surfaceTone).toBe("auto")
         expect(bootstrap.aiSlots).toEqual([
             {
@@ -91,7 +91,7 @@ describe("Nimi session connector and carrier isolation", () => {
             readFileSync(path.resolve(process.cwd(), "package.json"), "utf8"),
         )
 
-        expect(manifest.access_mode).toBe("auth-required")
+        expect(manifest.access_mode).toBe("guest-preview")
         expect(manifest.build.output_dir).toBe("dist/nimi-web/static")
         expect(manifest.build.test_command).toBe("pnpm run test:app")
         expect(pkg.scripts["test:app"]).toBeTruthy()

@@ -1,4 +1,13 @@
+export type CachedSampleId =
+    | "transformer"
+    | "aws"
+    | "flowchart"
+    | "paper"
+    | "cat"
+
 export interface CachedResponse {
+    id: CachedSampleId
+    title: string
     promptText: string
     hasImage: boolean
     // Name of the bundled example file the prompt is sent with
@@ -8,6 +17,8 @@ export interface CachedResponse {
 
 export const CACHED_EXAMPLE_RESPONSES: CachedResponse[] = [
     {
+        id: "transformer",
+        title: "Transformer Architecture",
         promptText:
             "Give me a **animated connector** diagram of transformer's architecture",
         hasImage: false,
@@ -263,6 +274,8 @@ export const CACHED_EXAMPLE_RESPONSES: CachedResponse[] = [
 </mxCell>`,
     },
     {
+        id: "aws",
+        title: "AWS Architecture",
         promptText: "Replicate this in aws style",
         hasImage: true,
         fileName: "architecture.png",
@@ -328,6 +341,8 @@ export const CACHED_EXAMPLE_RESPONSES: CachedResponse[] = [
   </mxCell>`,
     },
     {
+        id: "flowchart",
+        title: "Lamp Troubleshooting Flowchart",
         promptText: "Replicate this flowchart.",
         hasImage: true,
         fileName: "example.png",
@@ -390,6 +405,8 @@ export const CACHED_EXAMPLE_RESPONSES: CachedResponse[] = [
   </mxCell>`,
     },
     {
+        id: "paper",
+        title: "Chain-of-Thought Paper Summary",
         promptText: "Summarize this paper as a diagram",
         hasImage: true,
         fileName: "chain-of-thought.txt",
@@ -557,6 +574,8 @@ export const CACHED_EXAMPLE_RESPONSES: CachedResponse[] = [
 </mxCell>`,
     },
     {
+        id: "cat",
+        title: "Cat Drawing",
         promptText: "Draw a cat for me",
         hasImage: false,
         xml: `<mxCell id="shadow" parent="1" style="ellipse;fillColor=#F3E9DC;strokeColor=none;whiteSpace=wrap;html=1;" value="" vertex="1">
@@ -757,4 +776,11 @@ export function findCachedResponse(
             c.hasImage === hasImage &&
             (!c.fileName || c.fileName === fileName),
     )
+}
+
+export function findCachedSampleById(
+    id: string | null | undefined,
+): CachedResponse | undefined {
+    if (!id) return undefined
+    return CACHED_EXAMPLE_RESPONSES.find((c) => c.id === id)
 }

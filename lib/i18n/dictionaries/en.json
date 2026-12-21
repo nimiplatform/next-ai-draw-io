@@ -598,6 +598,11 @@
         "checkModel": "Check the drawing model in Nimi Center, then retry.",
         "webPageUnavailable": "The browser could not read this page. Paste its text, attach a PDF, or open the link in the desktop app.",
         "retryPreferences": "Reload preferences",
-        "connectTitle": "Opening the drawing workspace…"
+        "connectTitle": "Opening the drawing workspace…",
+        "guestDraftTitle": "Send your guest drawing to your Nimi workspace?",
+        "guestDraftDescription": "You edited a diagram before connecting. Sending it creates a new saved drawing in your Nimi workspace without overwriting existing drawings.",
+        "guestDraftImport": "Send to workspace",
+        "guestDraftDownload": "Download .drawio",
+        "guestDraftDiscard": "Discard"
     }
 }

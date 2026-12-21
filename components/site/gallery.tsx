@@ -128,23 +128,40 @@ function Card({
     )
 }
 
-/** Copy the prompt, or open the editor with it in the chat input */
+/** Copy the prompt, or open the editor with an editable sample or prompt */
 function Actions({ item, lang }: { item: GalleryItem; lang: Locale }) {
     const t = GALLERY_TEXTS[lang]
     const { copied, copy } = useCopy()
+    const trailingSlash =
+        process.env.NEXT_PUBLIC_NIMI_DRAWIO_STATIC_EXPORT === "1" ? "/" : ""
     return (
         // Each button keeps its text on one line; in a narrow card the
         // second one goes below the first
         <div className="mt-3 flex flex-wrap items-center gap-2">
+            {item.sampleId && (
+                <Link
+                    href={`/${lang}${trailingSlash}?sample=${encodeURIComponent(item.sampleId)}`}
+                    prefetch={false}
+                    rel="nofollow"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-background"
+                >
+                    <SquarePen className="size-3.5" />
+                    {t.openInEditor}
+                </Link>
+            )}
             {!item.attachment && (
                 <Link
-                    href={`/${lang}?prompt=${encodeURIComponent(item.prompt)}`}
+                    href={`/${lang}${trailingSlash}?prompt=${encodeURIComponent(item.prompt)}`}
                     // The editor is large: load it only when asked
                     prefetch={false}
                     // The editor takes the prompt out of the address, which
                     // search engines report as a redirect: keep them out
                     rel="nofollow"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-background"
+                    className={
+                        item.sampleId
+                            ? "inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[13px] whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                            : "inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-background"
+                    }
                 >
                     <SquarePen className="size-3.5" />
                     {t.tryPrompt}

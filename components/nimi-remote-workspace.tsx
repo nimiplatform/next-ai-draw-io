@@ -21,6 +21,11 @@ import {
     type DrawingWorkspace,
     watchDrawingFileInputs,
 } from "@/lib/nimi/remote-workspace"
+import {
+    isRevokedSessionSnapshot,
+    REVOCATION_REASON_CODES,
+} from "@/lib/nimi/runtime-guard"
+import { resetPrivateWorkspaceState } from "@/lib/nimi/workspace-isolation"
 import { STORAGE_KEYS } from "@/lib/storage"
 
 function preferredDocumentLocale(): string {
@@ -426,22 +431,129 @@ export function RemoteDrawingWorkspace({
     language: "zh" | "en"
     children?: ReactNode
 }) {
+    const sessionRef = useRef(session)
+    const hadPrivateSessionRef = useRef(false)
+    const manualSignOutRef = useRef(false)
+    const prevPrivateKeyRef = useRef<string | null>(null)
+    const [guestEpoch, setGuestEpoch] = useState(0)
+
+    if (sessionRef.current !== session) {
+        sessionRef.current = session
+        hadPrivateSessionRef.current = false
+        manualSignOutRef.current = false
+        prevPrivateKeyRef.current = null
+    }
+
     if (
-        snapshot.identity.status !== "signed-in" ||
-        snapshot.pendingRevocation
+        snapshot.runtime.status === "disconnected" &&
+        snapshot.runtime.reason === "signed-out"
+    ) {
+        manualSignOutRef.current = true
+    } else if (
+        snapshot.identity.status === "signed-in" &&
+        !snapshot.pendingRevocation &&
+        !REVOCATION_REASON_CODES.has(snapshot.issue?.reasonCode ?? "")
+    ) {
+        manualSignOutRef.current = false
+    }
+
+    const revoked = isRevokedSessionSnapshot(
+        snapshot,
+        hadPrivateSessionRef.current,
+        manualSignOutRef.current,
+    )
+
+    const signedIn = snapshot.identity.status === "signed-in" && !revoked
+    const connectedScope =
+        signedIn && snapshot.runtime.status === "connected"
+            ? snapshot.runtime.scope
+            : null
+    const retainedWebView = signedIn
+        ? (snapshot.webView ??
+          (connectedScope
+              ? { viewKey: connectedScope.viewKey, scope: connectedScope }
+              : null))
+        : null
+
+    if (signedIn && (connectedScope || retainedWebView)) {
+        hadPrivateSessionRef.current = true
+    }
+
+    const activePrivateKey = signedIn
+        ? android
+            ? snapshot.identity.viewKey
+            : retainedWebView
+              ? `${snapshot.identity.viewKey}:${retainedWebView.viewKey}`
+              : null
+        : null
+
+    const leavingPrivateView =
+        prevPrivateKeyRef.current !== null &&
+        prevPrivateKeyRef.current !== activePrivateKey
+
+    useLayoutEffect(() => {
+        if (
+            prevPrivateKeyRef.current !== null &&
+            prevPrivateKeyRef.current !== activePrivateKey
+        ) {
+            resetPrivateWorkspaceState()
+            if (
+                manualSignOutRef.current &&
+                snapshot.identity.status === "signed-out" &&
+                !revoked
+            ) {
+                hadPrivateSessionRef.current = false
+            }
+            prevPrivateKeyRef.current = activePrivateKey
+            setGuestEpoch((epoch) => epoch + 1)
+            return
+        }
+        prevPrivateKeyRef.current = activePrivateKey
+    }, [activePrivateKey, snapshot.identity.status, revoked])
+
+    if (revoked || leavingPrivateView) {
+        return null
+    }
+
+    if (signedIn) {
+        if (android || retainedWebView) {
+            return (
+                <IdentityWorkspace
+                    key={snapshot.identity.viewKey}
+                    session={session}
+                    snapshot={snapshot}
+                    identity={snapshot.identity}
+                    android={android}
+                    language={language}
+                >
+                    {children}
+                </IdentityWorkspace>
+            )
+        }
+        if (
+            snapshot.runtime.status === "connecting" ||
+            snapshot.runtime.status === "recovering"
+        ) {
+            return null
+        }
+        return (
+            <DiagramProvider key={`guest-${guestEpoch}`}>
+                <div className="nimi-drawing-content">{children}</div>
+            </DiagramProvider>
+        )
+    }
+
+    if (
+        android ||
+        snapshot.identity.status === "checking" ||
+        snapshot.busy === "sign-out"
     ) {
         return null
     }
+
     return (
-        <IdentityWorkspace
-            key={snapshot.identity.viewKey}
-            session={session}
-            snapshot={snapshot}
-            identity={snapshot.identity}
-            android={android}
-            language={language}
-        >
-            {children}
-        </IdentityWorkspace>
+        <DiagramProvider key={`guest-${guestEpoch}`}>
+            <div className="nimi-drawing-content">{children}</div>
+        </DiagramProvider>
     )
 }

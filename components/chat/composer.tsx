@@ -16,7 +16,6 @@ import {
     useLayoutEffect,
     useRef,
     useState,
-    useSyncExternalStore,
 } from "react"
 import { toast } from "sonner"
 import { TemplateFormDialog } from "@/components/chat/TemplateFormDialog"
@@ -37,7 +36,8 @@ import { UrlInputDialog } from "@/components/url-input-dialog"
 import { IconButton } from "@/components/workspace/icon-button"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { formatMessage } from "@/lib/i18n/utils"
-import { isNimiRuntimeConnected, subscribeNimiScope } from "@/lib/nimi/client"
+import { isNimiRuntimeConnected } from "@/lib/nimi/client"
+import { requireDrawingRuntime } from "@/lib/nimi/runtime-guard"
 import { isTextFile } from "@/lib/pdf-utils"
 import { modKey } from "@/lib/platform"
 import { extractUrlContent } from "@/lib/url-utils"
@@ -193,13 +193,7 @@ export function Composer({
         (isNimiRuntimeConnected() && !preferencesReady)
     // Sets of added files still being read (addFiles)
     const [filesBeingAdded, setFilesBeingAdded] = useState(0)
-    const connected = useSyncExternalStore(
-        subscribeNimiScope,
-        isNimiRuntimeConnected,
-        () => false,
-    )
     const canSend =
-        connected &&
         !isDisabled &&
         !engine.isExtractingAttachments &&
         filesBeingAdded === 0 &&
@@ -662,7 +656,13 @@ export function Composer({
                             disabledHint={dict.templates.saveDisabledHint}
                             onClick={() => {
                                 closeAddMenu()
-                                setSaveTemplateOpen(true)
+                                void (async () => {
+                                    const scope = await requireDrawingRuntime({
+                                        feature: dict.templates.saveAsTemplate,
+                                        action: "storage",
+                                    })
+                                    if (scope) setSaveTemplateOpen(true)
+                                })()
                             }}
                         >
                             {dict.templates.saveAsTemplate}

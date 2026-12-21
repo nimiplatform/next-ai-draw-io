@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation"
 import {
     type ReactNode,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
     useSyncExternalStore,
@@ -15,7 +16,13 @@ import {
 import { DiagramProvider } from "@/contexts/diagram-context"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { bindNimiSession } from "@/lib/nimi/client"
+import {
+    getDrawingShell,
+    isRevokedSessionSnapshot,
+    REVOCATION_REASON_CODES,
+} from "@/lib/nimi/runtime-guard"
 import { connectNimiSession } from "@/lib/nimi/session-connector"
+import { resetPrivateWorkspaceState } from "@/lib/nimi/workspace-isolation"
 import {
     DrawingDocument,
     RemoteDrawingWorkspace,
@@ -54,6 +61,66 @@ function ActiveSessionContent({
 }) {
     const snapshot = useNimiSessionSnapshot(session)
     const remote = session.account.kind === "app-session"
+    const sessionRef = useRef(session)
+    const hadPrivateSessionRef = useRef(false)
+    const prevDesktopViewKeyRef = useRef<string | null>(null)
+
+    if (sessionRef.current !== session) {
+        sessionRef.current = session
+        hadPrivateSessionRef.current = false
+        prevDesktopViewKeyRef.current = null
+    }
+
+    const connectedScope =
+        !remote &&
+        snapshot.identity.status === "signed-in" &&
+        snapshot.runtime.status === "connected"
+            ? snapshot.runtime.scope
+            : null
+
+    const desktopRevoked =
+        !remote &&
+        isRevokedSessionSnapshot(snapshot, hadPrivateSessionRef.current, false)
+
+    const nextDesktopViewKey =
+        connectedScope &&
+        !desktopRevoked &&
+        !REVOCATION_REASON_CODES.has(snapshot.issue?.reasonCode ?? "")
+            ? connectedScope.viewKey
+            : null
+
+    if (nextDesktopViewKey) {
+        hadPrivateSessionRef.current = true
+    }
+
+    useLayoutEffect(() => {
+        if (remote) return
+        if (
+            prevDesktopViewKeyRef.current !== null &&
+            prevDesktopViewKeyRef.current !== nextDesktopViewKey
+        ) {
+            resetPrivateWorkspaceState()
+        }
+        prevDesktopViewKeyRef.current = nextDesktopViewKey
+    }, [remote, nextDesktopViewKey])
+
+    useEffect(() => {
+        const shell = getDrawingShell()
+        if (!shell) return
+        const onScopeChange = (
+            event: CustomEvent<{
+                retained: boolean
+                reason: string
+            }>,
+        ) => {
+            if (!event.detail.retained && event.detail.reason !== "connected") {
+                resetPrivateWorkspaceState()
+            }
+        }
+        shell.addEventListener("nimi:scope-change", onScopeChange)
+        return () =>
+            shell.removeEventListener("nimi:scope-change", onScopeChange)
+    }, [session])
 
     if (remote) {
         return (
@@ -68,16 +135,24 @@ function ActiveSessionContent({
         )
     }
 
-    const connectedScope =
-        snapshot.identity.status === "signed-in" &&
-        snapshot.runtime.status === "connected"
-            ? snapshot.runtime.scope
-            : null
+    if (nextDesktopViewKey) {
+        return (
+            <DiagramProvider key={nextDesktopViewKey}>
+                <div className="nimi-drawing-content">{children}</div>
+            </DiagramProvider>
+        )
+    }
 
-    if (!connectedScope || snapshot.pendingRevocation) return null
+    if (
+        hadPrivateSessionRef.current ||
+        desktopRevoked ||
+        snapshot.identity.status === "checking"
+    ) {
+        return null
+    }
 
     return (
-        <DiagramProvider key={connectedScope.viewKey}>
+        <DiagramProvider key="desktop-guest">
             <div className="nimi-drawing-content">{children}</div>
         </DiagramProvider>
     )

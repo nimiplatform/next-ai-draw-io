@@ -598,6 +598,11 @@
         "checkModel": "Nimi Center で作図用モデルを確認して、もう一度お試しください。",
         "webPageUnavailable": "ページを読み取れません。本文を貼り付けるか、PDF を添付するか、デスクトップ版でリンクを取り込んでください。",
         "retryPreferences": "設定を再読み込み",
-        "connectTitle": "キャンバスを開いています…"
+        "connectTitle": "キャンバスを開いています…",
+        "guestDraftTitle": "ゲスト編集中だった図をワークスペースへ送りますか？",
+        "guestDraftDescription": "接続前に編集していた図があります。送信すると既存の図を上書きせず、Nimi ワークスペースに新しい図として保存されます。",
+        "guestDraftImport": "ワークスペースへ送る",
+        "guestDraftDownload": ".drawio をダウンロード",
+        "guestDraftDiscard": "破棄"
     }
 }

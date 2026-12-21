@@ -1,3 +1,4 @@
+import type { CachedSampleId } from "@/lib/cached-responses"
 import type { Locale } from "@/lib/i18n/config"
 
 // The gallery: diagrams the AI drew, each from one prompt. A plain module,
@@ -22,6 +23,8 @@ export type GalleryItem = {
     prompt: string
     /** The prompt came with a file, so it cannot be tried alone */
     attachment?: "file"
+    /** Bundled editable draw.io XML sample that can open straight in the editor */
+    sampleId?: CachedSampleId
     title: Record<Locale, string>
 }
 
@@ -119,6 +122,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
         category: "ai",
         model: "Claude Opus 5.5",
         prompt: "Give me an animated connector diagram of transformer's architecture.",
+        sampleId: "transformer",
         title: {
             en: "Transformer architecture with animated connectors",
             zh: "带动画连线的 Transformer 架构",
@@ -367,6 +371,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
         model: "Claude Opus 5.5",
         prompt: "Summarize this paper as a diagram",
         attachment: "file",
+        sampleId: "paper",
         title: {
             en: "A research paper as a diagram",
             zh: "把论文画成图",
@@ -380,6 +385,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
         category: "drawing",
         model: "Claude Opus 5.5",
         prompt: "Draw a cute cat for me.",
+        sampleId: "cat",
         title: {
             en: "A cat drawn with shapes",
             zh: "用图形画的小猫",
@@ -392,6 +398,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
 export type GalleryTexts = {
     all: string
     prompt: string
+    openInEditor: string
     tryPrompt: string
     copy: string
     copied: string
@@ -404,6 +411,7 @@ export const GALLERY_TEXTS: Record<Locale, GalleryTexts> = {
     en: {
         all: "All",
         prompt: "Prompt",
+        openInEditor: "Open in editor",
         tryPrompt: "Try this prompt",
         copy: "Copy the prompt",
         copied: "Copied",
@@ -414,6 +422,7 @@ export const GALLERY_TEXTS: Record<Locale, GalleryTexts> = {
     zh: {
         all: "全部",
         prompt: "提示词",
+        openInEditor: "在编辑器中打开",
         tryPrompt: "试试这个提示词",
         copy: "复制提示词",
         copied: "已复制",
@@ -424,6 +433,7 @@ export const GALLERY_TEXTS: Record<Locale, GalleryTexts> = {
     ja: {
         all: "すべて",
         prompt: "プロンプト",
+        openInEditor: "エディタで開く",
         tryPrompt: "このプロンプトを試す",
         copy: "プロンプトをコピー",
         copied: "コピーしました",
@@ -434,6 +444,7 @@ export const GALLERY_TEXTS: Record<Locale, GalleryTexts> = {
     "zh-Hant": {
         all: "全部",
         prompt: "提示詞",
+        openInEditor: "在編輯器中開啟",
         tryPrompt: "試試這個提示詞",
         copy: "複製提示詞",
         copied: "已複製",

@@ -31,7 +31,10 @@ import {
 } from "@/hooks/use-session-manager"
 import { useValidateDiagram } from "@/hooks/use-validate-diagram"
 import { getApiEndpoint } from "@/lib/base-path"
-import { findCachedResponse } from "@/lib/cached-responses"
+import {
+    findCachedResponse,
+    findCachedSampleById,
+} from "@/lib/cached-responses"
 import { withoutOldImagesAndThinking } from "@/lib/chat-helpers"
 import {
     type ChatToolName,
@@ -65,9 +68,20 @@ import {
 import { readDocument, writeDocument } from "@/lib/nimi/documents"
 import { saveExport } from "@/lib/nimi/files"
 import {
+    clearGuestDraft,
+    type GuestDrawingDraft,
+    readGuestDraft,
+    writeGuestDraft,
+} from "@/lib/nimi/guest-draft"
+import {
     readDrawingDraft,
     writeDrawingDraft,
 } from "@/lib/nimi/remote-workspace"
+import {
+    hasAuthenticatedNimiIdentity,
+    requireDrawingRuntime,
+    tryDrawingRuntimeSync,
+} from "@/lib/nimi/runtime-guard"
 import { isPdfFile, isTextFile } from "@/lib/pdf-utils"
 import { replaceSessionRoute } from "@/lib/session-route"
 import type { SessionMetadata, StoredMessage } from "@/lib/session-storage"
@@ -347,6 +361,10 @@ export interface ChatEngine {
     restoreVersion: (versionId: string) => void
     undoVersion: (versionId: string) => void
 
+    pendingGuestDraft: GuestDrawingDraft | null
+    importGuestDraft: () => Promise<void>
+    dismissGuestDraft: () => void
+
     langfuseSessionId: string
     loadedMessageIdsRef: React.RefObject<Set<string>>
     /** Seconds of the reasoning rows that streamed on screen */
@@ -410,6 +428,9 @@ export function ChatEngineProvider({
     const sessionManager = useSessionManager({ initialSessionId: urlSessionId })
 
     const [input, setInputState] = useState("")
+    const [pendingGuestDraft, setPendingGuestDraft] =
+        useState<GuestDrawingDraft | null>(null)
+    const checkedGuestDraftRef = useRef(false)
     const initialDrawingDraft = useRef(readDrawingDraft<string>("diagram"))
     const generationControllerRef = useRef(new AbortController())
     useEffect(
@@ -419,11 +440,35 @@ export function ChatEngineProvider({
 
     // Restore the unsent input from the identity-owned in-memory draft store
     // (never sessionStorage, which survives account-switch reloads under a
-    // restarted viewKey counter). A prompt in the address (?prompt=, from the
-    // docs' gallery) wins, is kept like typed text, and leaves the address so
-    // a reload does not bring it back.
+    // restarted viewKey counter). A ?sample= link from the gallery opens that
+    // built-in editable diagram straight into the canvas; a ?prompt= link
+    // pre-fills the composer. In guest mode, restore any guest-only scratchpad.
     useEffect(() => {
         const params = new URLSearchParams(window.location.search)
+        const sampleId = params.get("sample")
+        if (sampleId) {
+            params.delete("sample")
+            const query = params.toString()
+            window.history.replaceState(
+                window.history.state,
+                "",
+                `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+            )
+            const sample = findCachedSampleById(sampleId)
+            if (sample) {
+                const prepared = prepareNewDiagram(sample.xml, {
+                    pageId: "page-1",
+                    pageName: "Page-1",
+                })
+                if (prepared.ok) {
+                    setPendingTitle(sample.title)
+                    onDisplayChart(prepared.xml, true, "load")
+                    useUiStore.getState().setHeroDismissed(true)
+                    useUiStore.getState().setPanelOpen(true)
+                }
+                return
+            }
+        }
         const prompt = params.get("prompt")
         if (prompt) {
             writeDrawingDraft("input", prompt)
@@ -437,6 +482,19 @@ export function ChatEngineProvider({
             inputRef.current = prompt
             setInputState(prompt)
             return
+        }
+        if (!hasAuthenticatedNimiIdentity()) {
+            const guestDraft = readGuestDraft()
+            if (guestDraft) {
+                setPendingTitle(guestDraft.title)
+                onDisplayChart(guestDraft.xml, true, "load")
+                useUiStore.getState().setHeroDismissed(true)
+                if (guestDraft.prompt) {
+                    inputRef.current = guestDraft.prompt
+                    setInputState(guestDraft.prompt)
+                }
+                return
+            }
         }
         const savedInput = readDrawingDraft<string>("input")
         if (savedInput) {
@@ -1426,7 +1484,7 @@ export function ChatEngineProvider({
     // and a second after each change while no answer comes in
     useEffect(() => {
         if (!hasRestoredRef.current) return
-        if (!sessionIsAvailable) return
+        if (!sessionIsAvailable || !isNimiRuntimeConnected()) return
         if (status === "streaming" || status === "submitted") {
             // The answer coming in is a change, saved when it ends
             changesRef.current++
@@ -1541,11 +1599,38 @@ export function ChatEngineProvider({
         }
     }, [sessionManager.currentSessionId, urlSessionId])
 
+    // Keep guest-only scratchpad edits across same-tab OAuth sign-in or reload,
+    // and offer an explicit choice (never auto-uploading) once connected.
+    useEffect(() => {
+        if (!isRestored || hasAuthenticatedNimiIdentity()) return
+        if (isRealDiagram(chartXML)) {
+            writeGuestDraft({
+                xml: chartXML,
+                title: pendingTitle,
+                prompt: input,
+            })
+        }
+    }, [isRestored, chartXML, pendingTitle, input])
+
+    useEffect(() => {
+        if (checkedGuestDraftRef.current) return
+        if (!isRestored || !sessionIsAvailable || !isNimiRuntimeConnected()) {
+            return
+        }
+        if (!hasAuthenticatedNimiIdentity()) return
+        checkedGuestDraftRef.current = true
+        if (urlSessionId) return
+        const draft = readGuestDraft()
+        if (draft) {
+            setPendingGuestDraft(draft)
+        }
+    }, [isRestored, sessionIsAvailable, urlSessionId])
+
     // Save when the page is hidden (more reliable than beforeunload for IndexedDB)
     useEffect(() => {
         if (!sessionManager.isAvailable) return
         const handleVisibilityChange = () => {
-            if (!hasRestoredRef.current) return
+            if (!hasRestoredRef.current || !isNimiRuntimeConnected()) return
             if (document.visibilityState === "hidden" && hasUnsavedChanges()) {
                 void saveNow()
             }
@@ -1837,7 +1922,15 @@ export function ChatEngineProvider({
 
         // Another chat can come on screen while the attachments are read or
         // the diagram exports (browser back or forward): then nothing is sent
-        const signal = activeDrawingSignal()
+        const runtimeRequest = {
+            feature: dict.nav.aiChat,
+            action: "ai" as const,
+            slotId: "main",
+        }
+        const scope =
+            tryDrawingRuntimeSync(runtimeRequest) ??
+            (await requireDrawingRuntime(runtimeRequest))
+        const signal = scope && !scope.signal.aborted ? scope.signal : null
         if (!signal) return false
         const generation = getChatGeneration()
         const sentFiles = files
@@ -1922,13 +2015,26 @@ export function ChatEngineProvider({
 
     const improveWithSuggestions = async (feedback: string) => {
         if (!canStartTurn()) return false
+        const runtimeRequest = {
+            feature: dict.nav.aiChat,
+            action: "ai" as const,
+            slotId: "main",
+        }
+        const scope =
+            tryDrawingRuntimeSync(runtimeRequest) ??
+            (await requireDrawingRuntime(runtimeRequest))
+        const signal = scope && !scope.signal.aborted ? scope.signal : null
+        if (!signal) return false
         noteAction("improve diagram")
         // Like submit: the diagram export comes first
         preparingSendRef.current = true
         try {
-            return await sendWithCurrentDiagram([
-                { type: "text", text: feedback },
-            ])
+            return await sendWithCurrentDiagram(
+                [{ type: "text", text: feedback }],
+                [],
+                getChatGeneration(),
+                signal,
+            )
         } catch (error) {
             console.error("Error fetching chart data:", error)
             toastUnexpectedError(
@@ -1952,7 +2058,15 @@ export function ChatEngineProvider({
     // Send the user message at index again with these parts, from the
     // diagram it was sent with
     const rerunFrom = async (index: number, parts: any[]): Promise<boolean> => {
-        const signal = activeDrawingSignal()
+        const runtimeRequest = {
+            feature: dict.nav.aiChat,
+            action: "ai" as const,
+            slotId: "main",
+        }
+        const scope =
+            tryDrawingRuntimeSync(runtimeRequest) ??
+            (await requireDrawingRuntime(runtimeRequest))
+        const signal = scope && !scope.signal.aborted ? scope.signal : null
         if (!signal) return false
         const savedXml = xmlSnapshotsRef.current.get(index)
         if (!savedXml) {
@@ -2128,7 +2242,15 @@ export function ChatEngineProvider({
      */
     const retryLastMessage = async () => {
         if (!canStartTurn()) return
-        const signal = activeDrawingSignal()
+        const runtimeRequest = {
+            feature: dict.nav.aiChat,
+            action: "ai" as const,
+            slotId: "main",
+        }
+        const scope =
+            tryDrawingRuntimeSync(runtimeRequest) ??
+            (await requireDrawingRuntime(runtimeRequest))
+        const signal = scope && !scope.signal.aborted ? scope.signal : null
         if (!signal) return
         noteAction("retry")
         const index = messagesRef.current.map((m) => m.role).lastIndexOf("user")
@@ -2428,9 +2550,69 @@ export function ChatEngineProvider({
             handleFileChange([])
             setUrlData(new Map())
         }
+        if (!hasAuthenticatedNimiIdentity()) {
+            clearGuestDraft()
+        }
         setLangfuseSessionId(newLangfuseSessionId())
         xmlSnapshotsRef.current.clear()
         setPendingTitle(null)
+    }
+
+    const dismissGuestDraft = useCallback(() => {
+        clearGuestDraft()
+        setPendingGuestDraft(null)
+    }, [])
+
+    const importGuestDraft = async () => {
+        const draft = pendingGuestDraft
+        if (!draft || !canStartTurn()) return
+        const scope = await requireDrawingRuntime({
+            feature: dict.nimi.guestDraftImport,
+            action: "storage",
+        })
+        if (!scope) return
+        clearGuestDraft()
+        setPendingGuestDraft(null)
+        startNewChat(false)
+        lastSyncedSessionIdRef.current = null
+        const title = draft.title || undefined
+        setPendingTitle(title ?? null)
+        if (draft.prompt) setInput(draft.prompt)
+        onDisplayChart(draft.xml, true, "load")
+        useUiStore.getState().setHeroDismissed(true)
+        useUiStore.getState().setPanelOpen(true)
+        const pageId = viewedPageId()
+        const { summary, touchedIds } = diffDiagrams("", draft.xml, pageId)
+        const versionId = useVersionsStore.getState().addVersion({
+            xml: draft.xml,
+            ...(pageId && { pageId }),
+            turnIndex: -1,
+            summary,
+            fromScratch: true,
+            touchedIds,
+        })
+        unpicturedVersionRef.current = versionId
+        if (isDrawioReady) {
+            void getVersionSvg().then((svg) => {
+                const store = useVersionsStore.getState()
+                if (svg && store.onCanvasVersionId === versionId) {
+                    store.updateVersion(versionId, { svg })
+                }
+            })
+        }
+        if (sessionManager.isAvailable) {
+            const changes = changesRef.current
+            const ticket = getSaveTicket()
+            const data = await buildSessionData({ withThumbnail: false })
+            if (
+                await sessionManager.saveCurrentSession(
+                    { ...data, diagramXml: draft.xml, title },
+                    ticket,
+                )
+            ) {
+                markSaved(changes)
+            }
+        }
     }
 
     const newChat = async () => {
@@ -2567,6 +2749,9 @@ export function ChatEngineProvider({
         leavePage,
         restoreVersion,
         undoVersion,
+        pendingGuestDraft,
+        importGuestDraft,
+        dismissGuestDraft,
         langfuseSessionId,
         loadedMessageIdsRef,
         reasoningSecondsRef,

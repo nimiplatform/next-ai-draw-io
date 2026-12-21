@@ -598,6 +598,11 @@
         "checkModel": "請在 Nimi 中心檢查繪圖模型，然後重試。",
         "webPageUnavailable": "瀏覽器無法讀取這個網頁。請貼上內文、附加 PDF，或在桌面版中匯入連結。",
         "retryPreferences": "重新載入偏好設定",
-        "connectTitle": "正在開啟畫布…"
+        "connectTitle": "正在開啟畫布…",
+        "guestDraftTitle": "將訪客畫稿送入你的工作區？",
+        "guestDraftDescription": "連線前你已編輯了一張圖紙。送入後會在你的 Nimi 工作區新建一份儲存紀錄，不會覆蓋既有圖紙。",
+        "guestDraftImport": "送入工作區",
+        "guestDraftDownload": "下載 .drawio",
+        "guestDraftDiscard": "放棄草稿"
     }
 }

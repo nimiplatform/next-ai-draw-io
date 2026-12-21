@@ -3,6 +3,7 @@ import {
     currentNimiSessionSignal,
     isNimiRuntimeConnected,
 } from "@/lib/nimi/client"
+import { hasAuthenticatedNimiIdentity } from "@/lib/nimi/runtime-guard"
 import { STORAGE_KEYS } from "@/lib/storage"
 
 export type ThemePreference = "light" | "dark" | "system"
@@ -102,6 +103,7 @@ interface SettingsState {
     preferencesError: string | null
 
     hydrate: () => void
+    resetPrivatePreferences: () => void
     retryPreferences: () => Promise<void>
     setTheme: (theme: ThemePreference) => void
     setSendShortcut: (value: SendShortcut) => void
@@ -283,6 +285,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             })
             applyDarkClass(isDark)
             void loadNimiPreferences(set)
+        } else if (hasAuthenticatedNimiIdentity()) {
+            set({
+                hydrated: true,
+                theme,
+                isDark,
+                panelWidth: width
+                    ? clampPanelWidth(width)
+                    : PANEL_DEFAULT_WIDTH,
+                preferencesReady: true,
+                preferencesError: null,
+            })
+            applyDarkClass(isDark)
         } else {
             set({
                 hydrated: true,
@@ -317,6 +331,24 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
                     applyDarkClass(event.matches)
                 })
         }
+    },
+
+    resetPrivatePreferences: () => {
+        if (saveTimer) {
+            clearTimeout(saveTimer)
+            saveTimer = null
+        }
+        activePreferencesSignal = null
+        set({
+            hydrated: false,
+            sendShortcut: "enter",
+            minimalStyle: false,
+            vlmValidationEnabled: false,
+            customSystemMessage: "",
+            maxOutputTokens: "",
+            preferencesReady: true,
+            preferencesError: null,
+        })
     },
 
     retryPreferences: async () => {
@@ -357,28 +389,33 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     setSendShortcut: (value) => {
         set({ sendShortcut: value })
         if (isNimiRuntimeConnected()) scheduleNimiPreferencesSave(get, set)
-        else write(STORAGE_KEYS.sendShortcut, value)
+        else if (!hasAuthenticatedNimiIdentity())
+            write(STORAGE_KEYS.sendShortcut, value)
     },
     setMinimalStyle: (value) => {
         set({ minimalStyle: value })
         if (isNimiRuntimeConnected()) scheduleNimiPreferencesSave(get, set)
-        else write(STORAGE_KEYS.minimalStyle, String(value))
+        else if (!hasAuthenticatedNimiIdentity())
+            write(STORAGE_KEYS.minimalStyle, String(value))
     },
     setVlmValidationEnabled: (value) => {
         set({ vlmValidationEnabled: value })
         if (isNimiRuntimeConnected()) scheduleNimiPreferencesSave(get, set)
-        else write(STORAGE_KEYS.vlmValidationEnabled, String(value))
+        else if (!hasAuthenticatedNimiIdentity())
+            write(STORAGE_KEYS.vlmValidationEnabled, String(value))
     },
     setCustomSystemMessage: (value) => {
         set({ customSystemMessage: value })
         if (isNimiRuntimeConnected()) scheduleNimiPreferencesSave(get, set)
-        else write(STORAGE_KEYS.customSystemMessage, value)
+        else if (!hasAuthenticatedNimiIdentity())
+            write(STORAGE_KEYS.customSystemMessage, value)
     },
     setMaxOutputTokens: (value) => {
         const digitsOnly = value.replace(/\D/g, "")
         set({ maxOutputTokens: digitsOnly })
         if (isNimiRuntimeConnected()) scheduleNimiPreferencesSave(get, set)
-        else write(STORAGE_KEYS.maxOutputTokens, digitsOnly)
+        else if (!hasAuthenticatedNimiIdentity())
+            write(STORAGE_KEYS.maxOutputTokens, digitsOnly)
     },
     setPanelWidth: (value) => {
         const width = clampPanelWidth(Math.round(value))

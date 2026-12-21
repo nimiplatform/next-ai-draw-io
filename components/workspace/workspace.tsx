@@ -15,6 +15,16 @@ import { ChatVersionsProvider } from "@/components/chat/chat-versions"
 import { LobbyHero } from "@/components/chat/lobby-hero"
 import { SaveDialog } from "@/components/save-dialog"
 import { SettingsDialog } from "@/components/settings-dialog"
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { BrandMark } from "@/components/workspace/brand-mark"
 import { DocsButton } from "@/components/workspace/docs-button"
 import { IconButton } from "@/components/workspace/icon-button"
@@ -436,6 +446,57 @@ function WorkspaceLayout() {
 
             <SettingsDialog />
             <CompareDialog />
+            <AlertDialog open={engine.pendingGuestDraft !== null}>
+                <AlertDialogContent className="max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {dict.nimi.guestDraftTitle}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {dict.nimi.guestDraftDescription}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter className="flex-wrap gap-2">
+                        <AlertDialogCancel
+                            onClick={(event) => {
+                                event.preventDefault()
+                                engine.dismissGuestDraft()
+                            }}
+                        >
+                            {dict.nimi.guestDraftDiscard}
+                        </AlertDialogCancel>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const draft = engine.pendingGuestDraft
+                                if (!draft) return
+                                const blob = new Blob([draft.xml], {
+                                    type: "application/xml",
+                                })
+                                const url = URL.createObjectURL(blob)
+                                const link = document.createElement("a")
+                                link.href = url
+                                link.download = `${exportFilename(draft.title)}.drawio`
+                                document.body.appendChild(link)
+                                link.click()
+                                document.body.removeChild(link)
+                                setTimeout(() => URL.revokeObjectURL(url), 1000)
+                            }}
+                            className="inline-flex h-9 items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                        >
+                            {dict.nimi.guestDraftDownload}
+                        </button>
+                        <AlertDialogAction
+                            onClick={(event) => {
+                                event.preventDefault()
+                                void engine.importGuestDraft()
+                            }}
+                        >
+                            {dict.nimi.guestDraftImport}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <SaveDialog
                 open={saveDialogOpen}
                 onOpenChange={setSaveDialogOpen}

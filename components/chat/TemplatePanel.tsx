@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { saveExport } from "@/lib/nimi/files"
+import { requireDrawingRuntime } from "@/lib/nimi/runtime-guard"
 import { formatRelativeTime } from "@/lib/relative-time"
 import {
     deleteTemplate,
@@ -119,7 +120,29 @@ export function TemplatePanel({
         setEditDialogOpen(true)
     }
 
+    const ensureTemplateStorage = useCallback(
+        () =>
+            requireDrawingRuntime({
+                feature: dict.templates.myTemplates,
+                action: "storage",
+            }),
+        [dict.templates.myTemplates],
+    )
+
+    const openCreateTemplate = () => {
+        void ensureTemplateStorage().then((scope) => {
+            if (scope) setCreateDialogOpen(true)
+        })
+    }
+
+    const openImportTemplates = () => {
+        void ensureTemplateStorage().then((scope) => {
+            if (scope) fileInputRef.current?.click()
+        })
+    }
+
     const handleDuplicate = async (template: Template) => {
+        if (!(await ensureTemplateStorage())) return
         const duplicated = await duplicateTemplate(
             template.id,
             dict.templates.copySuffix,
@@ -136,6 +159,7 @@ export function TemplatePanel({
 
     const handleDeleteConfirm = async () => {
         if (!templateToDelete) return
+        if (!(await ensureTemplateStorage())) return
         const success = await deleteTemplate(templateToDelete.id)
         if (success) {
             loadTemplates()
@@ -145,6 +169,7 @@ export function TemplatePanel({
     }
 
     const handleTogglePin = async (template: Template) => {
+        if (!(await ensureTemplateStorage())) return
         const updated = await updateTemplate(template.id, {
             pinned: !template.pinned,
         })
@@ -238,6 +263,7 @@ export function TemplatePanel({
             }
 
             // Import templates with dedup-append strategy
+            if (!(await ensureTemplateStorage())) return
             const result = await importTemplates(data.templates, templates)
 
             // Reload template list
@@ -306,14 +332,14 @@ export function TemplatePanel({
                     <button
                         type="button"
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
-                        onClick={() => setCreateDialogOpen(true)}
+                        onClick={openCreateTemplate}
                     >
                         <Plus className="w-4 h-4" />
                         {dict.templates.createFirst}
                     </button>
                     <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={openImportTemplates}
                         className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                     >
                         <Upload className="w-3.5 h-3.5" />
@@ -356,7 +382,7 @@ export function TemplatePanel({
                 <div className="flex items-center gap-2 whitespace-nowrap">
                     <button
                         type="button"
-                        onClick={() => setCreateDialogOpen(true)}
+                        onClick={openCreateTemplate}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
                     >
                         <Plus className="w-3.5 h-3.5" />
@@ -375,7 +401,7 @@ export function TemplatePanel({
                     </button>
                     <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={openImportTemplates}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                         title={dict.templates.importTemplates}
                     >

@@ -4,9 +4,9 @@ Describe a workflow or attach a document to turn it into a draw.io diagram. Sele
 
 ## Make a first drawing
 
-Open the App on your PC or open its Web entry and connect to your Nimi Home. Open **Models** in **Nimi Center** and choose a text model that supports tool calls. Then ask for a small flowchart, for example “Show how coffee moves from roasting to brewing.” You can also start with an empty canvas or open a .drawio file.
+On Web, you can open a built-in sample diagram, start with a blank draw.io canvas, or open a local `.drawio` file and edit or export immediately without signing in. Connect to your Nimi Home through **Nimi Center** when you want to send a guest diagram into your personal workspace, generate or refine diagrams with AI, or access saved chats and templates.
 
-A PDF or text file supplies its extracted text. Choose a model with image input for screenshots and visual review. Built-in examples play back a saved diagram. New prompts use your selected model.
+Open **Models** in **Nimi Center** and choose a text model that supports tool calls. Then ask for a small flowchart, for example “Show how coffee moves from roasting to brewing.” A PDF or text file supplies its extracted text. Choose a model with image input for screenshots and visual review. Built-in examples play back a saved diagram. New prompts use your selected model.
 
 ## Save and export
 

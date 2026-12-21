@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useDictionary } from "@/hooks/use-dictionary"
+import { requireDrawingRuntime } from "@/lib/nimi/runtime-guard"
 import {
     createTemplate,
     type Template,
@@ -79,6 +80,11 @@ export function TemplateFormDialog({
             ? dict.templates.updateFailed
             : dict.templates.createFailed
         try {
+            const scope = await requireDrawingRuntime({
+                feature: dict.templates.myTemplates,
+                action: "storage",
+            })
+            if (!scope) return
             const fields = {
                 prompt: trimmedPrompt,
                 description: description.trim() || undefined,

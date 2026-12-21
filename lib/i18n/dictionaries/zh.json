@@ -598,6 +598,11 @@
         "checkModel": "请在 Nimi 中心检查绘图模型，然后重试。",
         "webPageUnavailable": "浏览器未能读取此网页。可以粘贴正文、附上 PDF，或在桌面版中导入链接。",
         "retryPreferences": "重新读取偏好设置",
-        "connectTitle": "正在打开画布…"
+        "connectTitle": "正在打开画布…",
+        "guestDraftTitle": "将访客画稿送入你的工作区？",
+        "guestDraftDescription": "连接前你已编辑了一张图纸。送入后会在你的 Nimi 工作区新建一份保存记录，不会覆盖已有图纸。",
+        "guestDraftImport": "送入工作区",
+        "guestDraftDownload": "下载 .drawio",
+        "guestDraftDiscard": "放弃草稿"
     }
 }

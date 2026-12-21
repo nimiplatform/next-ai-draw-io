@@ -15,7 +15,7 @@ locales:
     display_name: Next AI Draw.io
     summary: 把流程描述或文档变成可编辑的流程图，调整单个图形、比较版本并导出。
 surface_tone: auto
-access_mode: auth-required
+access_mode: guest-preview
 build:
   output_dir: dist/nimi-web/static
   build_command: pnpm run build:electron:production
