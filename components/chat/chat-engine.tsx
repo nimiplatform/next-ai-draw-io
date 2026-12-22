@@ -1476,12 +1476,18 @@ export function ChatEngineProvider({
     // Save the chat on screen as it is now, with the thumbnail it has
     // (taking a new one takes a moment)
     const saveNow = async () => {
+        if (importingGuestDraftRef.current) return
         try {
             const persistEpoch = persistEpochRef.current
             const changes = changesRef.current
             const ticket = getSaveTicket()
             const sessionData = await buildSessionData()
-            if (persistEpochRef.current !== persistEpoch) return
+            if (
+                persistEpochRef.current !== persistEpoch ||
+                importingGuestDraftRef.current
+            ) {
+                return
+            }
             if (await saveCurrentSessionRef.current(sessionData, ticket)) {
                 markSaved(changes)
             }
@@ -1501,6 +1507,7 @@ export function ChatEngineProvider({
     useEffect(() => {
         if (!hasRestoredRef.current) return
         if (!sessionIsAvailable || !isNimiRuntimeConnected()) return
+        if (importingGuestDraftRef.current) return
         if (status === "streaming" || status === "submitted") {
             // The answer coming in is a change, saved when it ends
             changesRef.current++
@@ -1558,6 +1565,7 @@ export function ChatEngineProvider({
 
         saveDebounceRef.current = setTimeout(async () => {
             try {
+                if (importingGuestDraftRef.current) return
                 // Also a chat with just a title (an opened blank file)
                 if (
                     messagesRef.current.length > 0 ||
@@ -1575,7 +1583,12 @@ export function ChatEngineProvider({
                     const sessionData = await buildSessionData({
                         withThumbnail: hasDiagramNow && !isNoDiagramSession,
                     })
-                    if (persistEpochRef.current !== persistEpoch) return
+                    if (
+                        persistEpochRef.current !== persistEpoch ||
+                        importingGuestDraftRef.current
+                    ) {
+                        return
+                    }
                     if (
                         await saveCurrentSessionRef.current(sessionData, ticket)
                     ) {
@@ -2650,9 +2663,9 @@ export function ChatEngineProvider({
             const importedMessages: StoredMessage[] = []
             savedMessagesRef.current.add(importedMessages)
 
-            const changes = changesRef.current
             const ticket = getSaveTicket()
             let createdSessionId: string | null = null
+            let becameCurrentSession = false
             let saved = false
             try {
                 saved = await sessionManager.saveCurrentSession(
@@ -2667,8 +2680,11 @@ export function ChatEngineProvider({
                     {
                         createNew: true,
                         silentError: true,
-                        onCreated: ({ sessionId }) => {
+                        canBecomeCurrent: () =>
+                            mountedRef.current && !scope.signal.aborted,
+                        onCreated: ({ sessionId, becameCurrent }) => {
                             createdSessionId = sessionId
+                            becameCurrentSession = becameCurrent
                         },
                     },
                 )
@@ -2690,7 +2706,7 @@ export function ChatEngineProvider({
             // draft (even if this view unmounted/aborted after save completed)
             // so any newer draft written concurrently is never lost.
             const cleared = clearMatchingGuestDraft(draft)
-            if (!mountedRef.current || scope.signal.aborted) return
+            if (!mountedRef.current) return
 
             const latest = cleared ? null : readGuestDraft()
             if (latest && !isSameGuestDraft(latest, draft)) {
@@ -2705,11 +2721,13 @@ export function ChatEngineProvider({
             setGuestDraftImportError(null)
             toast.dismiss("guest-draft-import-failed")
 
-            // If the user navigated to another session (e.g. Back/Forward)
-            // while saving, keep that navigated-to session intact instead of
-            // overwriting its canvas, messages, or versions.
+            // If the user navigated to another session (e.g. Back/Forward) or
+            // the runtime scope aborted while saving, keep the current canvas
+            // and stores intact instead of overwriting them.
             if (
+                !becameCurrentSession ||
                 !createdSessionId ||
+                scope.signal.aborted ||
                 sessionManager.getCurrentSessionId() !== createdSessionId
             ) {
                 return
@@ -2717,7 +2735,11 @@ export function ChatEngineProvider({
 
             toast.dismiss("version-restored")
             toast.dismiss("session-save-leave")
+            messagesRef.current = []
             setMessages([])
+            latestSvgRef.current = ""
+            editDiagramOriginalXmlRef.current.clear()
+            continuationOriginalRef.current = null
             resetStyleClasses()
             setValidationStates({})
             handleFileChange([])
@@ -2731,7 +2753,7 @@ export function ChatEngineProvider({
             useUiStore.getState().setPanelOpen(true)
             useVersionsStore.getState().setVersions([initialVersion])
             unpicturedVersionRef.current = versionId
-            markSaved(changes)
+            markSaved(changesRef.current)
 
             if (isDrawioReady) {
                 void getVersionSvg().then((svg) => {

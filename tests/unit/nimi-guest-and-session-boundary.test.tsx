@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
     writeError: null as Error | null,
     listError: null as Error | null,
     onWrite: null as (() => Promise<void>) | null,
+    onList: null as (() => Promise<void>) | null,
     query: "",
     pathname: "/en",
     requireRuntimeCalls: [] as any[],
@@ -103,6 +104,9 @@ vi.mock("@/lib/nimi/remote-workspace", () => ({
 
 vi.mock("@/lib/nimi/documents", () => ({
     listDocuments: async (collection: string) => {
+        if (collection === "sessions" && state.onList) {
+            await state.onList()
+        }
         if (collection === "sessions" && state.listError) {
             throw state.listError
         }
@@ -224,6 +228,7 @@ beforeEach(() => {
     state.writeError = null
     state.listError = null
     state.onWrite = null
+    state.onList = null
     state.query = ""
     state.pathname = "/en"
     state.requireRuntimeCalls = []
@@ -1909,5 +1914,182 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
         await waitFor(() => expect(state.engine?.isRestored).toBe(true))
         expect(readGuestDraft()).toBeNull()
         expect(screen.getByTestId("chart-xml").textContent).toBe("")
+    })
+
+    it("switches canvas to imported guest draft G without waiting for slow/failing refreshSessions and prevents visibilitychange/debounced autosave from overwriting G with Diagram A", async () => {
+        const sessionA = {
+            id: "session-A",
+            title: "Diagram A",
+            createdAt: 1000,
+            updatedAt: 1000,
+            messages: [
+                {
+                    id: "m-a",
+                    role: "user",
+                    parts: [{ type: "text", text: "Prompt for Diagram A" }],
+                },
+            ],
+            xmlSnapshots: [],
+            diagramXml: privateSecretXml,
+            versions: [],
+        }
+        state.docs.set("session-A", structuredClone(sessionA))
+        state.query = "session=session-A"
+        window.history.replaceState(null, "", "/en?session=session-A")
+
+        writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Imported Guest G",
+            prompt: "Guest G prompt",
+        })
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = new AbortController().signal
+
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() => {
+            expect(state.engine?.currentSessionId).toBe("session-A")
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Imported Guest G",
+            )
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Account Secret Node",
+            )
+        })
+
+        // Edit Diagram A on screen so hasUnsavedChanges() is true and a debounced autosave is armed
+        vi.useFakeTimers()
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        try {
+            act(() => {
+                state.diagram?.loadDiagram(privateBlipXml, true)
+            })
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Secret During Blip",
+            )
+
+            // Block listDocuments (refreshSessions / enforceSessionLimit) and gate writeDocument
+            let releaseList!: () => void
+            const listGate = new Promise<void>((resolve) => {
+                releaseList = resolve
+            })
+            state.onList = () => listGate
+            state.listError = new Error("Slow refreshSessions timed out")
+
+            let releaseWrite!: () => void
+            state.onWrite = () =>
+                new Promise<void>((resolve) => {
+                    releaseWrite = resolve
+                })
+
+            let importPromise: Promise<void> | undefined
+            act(() => {
+                importPromise = state.engine?.importGuestDraft()
+            })
+
+            // Let import reach writeDocument(G)
+            await act(async () => {
+                await Promise.resolve()
+                await Promise.resolve()
+                await Promise.resolve()
+            })
+            expect(releaseWrite).toBeTypeOf("function")
+
+            // While import write is in flight, fire visibilitychange AND advance past debounced autosave (1000ms)
+            Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                value: "hidden",
+            })
+            await act(async () => {
+                document.dispatchEvent(new Event("visibilitychange"))
+                vi.advanceTimersByTime(1500)
+                await Promise.resolve()
+            })
+
+            // Only G's write is in flight; no A overwrite was queued
+            expect(state.writes).toHaveLength(0)
+
+            // Confirm writeDocument(G) while refreshSessions() is STILL blocked on releaseList!
+            state.onWrite = null
+            await act(async () => {
+                releaseWrite()
+                // importGuestDraft MUST resolve on the same turn without waiting for slow refreshSessions()
+                await importPromise
+            })
+
+            const importedId = state.engine?.currentSessionId
+            expect(importedId).toBeTruthy()
+            expect(importedId).not.toBe("session-A")
+            if (!importedId) {
+                throw new Error("Expected imported session id")
+            }
+
+            // Canvas, store, and storage MUST already reflect G while refreshSessions() is still pending
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Edited Guest Node",
+            )
+            expect(screen.getByTestId("chart-xml").textContent).not.toContain(
+                "Private",
+            )
+            expect(readGuestDraft()).toBeNull()
+            expect(state.engine?.pendingGuestDraft).toBeNull()
+            expect(state.docs.get(importedId)?.diagramXml).toContain(
+                "Edited Guest Node",
+            )
+            expect(state.docs.get(importedId)?.messages).toEqual([])
+
+            // Trigger visibilitychange AND debounced autosave again while refreshSessions() is still blocked
+            await act(async () => {
+                document.dispatchEvent(new Event("visibilitychange"))
+                vi.advanceTimersByTime(1500)
+                await Promise.resolve()
+                await Promise.resolve()
+            })
+
+            // G stays completely intact (never overwritten with Diagram A or A's messages)
+            expect(state.docs.get(importedId)?.diagramXml).toContain(
+                "Edited Guest Node",
+            )
+            expect(state.docs.get(importedId)?.diagramXml).not.toContain(
+                "Private",
+            )
+            expect(state.docs.get(importedId)?.messages).toEqual([])
+            expect(state.docs.get(importedId)?.title).toBe("Imported Guest G")
+            expect(state.docs.get("session-A")).toEqual(sessionA)
+
+            // Let the slow refreshSessions() finally reject and verify zero corruption or error toast
+            await act(async () => {
+                releaseList?.()
+                await Promise.resolve()
+                await Promise.resolve()
+                await Promise.resolve()
+            })
+            expect(state.engine?.currentSessionId).toBe(importedId)
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Edited Guest Node",
+            )
+            expect(state.docs.get(importedId)?.diagramXml).toContain(
+                "Edited Guest Node",
+            )
+            expect(toast.error).not.toHaveBeenCalled()
+            expect(warn).toHaveBeenCalled()
+        } finally {
+            Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                value: "visible",
+            })
+            vi.useRealTimers()
+            warn.mockRestore()
+        }
     })
 })

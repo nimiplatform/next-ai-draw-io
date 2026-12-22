@@ -12,9 +12,10 @@ let deletedByLimit: string[] = []
 const storageError = new Error("The quota has been exceeded.")
 // A rename finds the chat, and storage refuses the renamed copy
 let renameWriteFails = false
-// Post-save metadata/limit refresh errors
+// Post-save metadata/limit refresh errors and gate
 let enforceLimitThrows = false
 let listMetadataThrows = false
+let listMetadataGate: Promise<void> = Promise.resolve()
 
 vi.mock("@/hooks/use-dictionary", () => ({
     useDictionary: () => ({
@@ -39,6 +40,7 @@ vi.mock("@/lib/session-storage", async (importActual) => {
         readSessionCount: async () => stored.size,
         MAX_SESSIONS: actual.MAX_SESSIONS,
         enforceSessionLimit: async () => {
+            await listMetadataGate
             if (enforceLimitThrows) {
                 throw new Error("enforceSessionLimit RPC failed")
             }
@@ -52,6 +54,7 @@ vi.mock("@/lib/session-storage", async (importActual) => {
             stored.delete(id)
         },
         getAllSessionMetadata: async () => {
+            await listMetadataGate
             if (listMetadataThrows) {
                 throw new Error("getAllSessionMetadata RPC failed")
             }
@@ -680,5 +683,111 @@ describe("renaming the chat on screen", () => {
         // Navigated-to session remains active; imported session is still stored in session list
         expect(result.current.currentSessionId).toBe("session-B")
         expect(stored.size).toBe(2)
+    })
+
+    it("resolves createNew immediately after saveSession without waiting on slow/failing refreshSessions and honors canBecomeCurrent", async () => {
+        const existing = {
+            id: "existing-A",
+            title: "Diagram A",
+            createdAt: 1000,
+            updatedAt: 1000,
+            messages: data.messages,
+            xmlSnapshots: [],
+            diagramXml: "<mxfile>diagram-A</mxfile>",
+        }
+        stored.set(existing.id, existing)
+        const { result } = renderHook(() =>
+            useSessionManager({ initialSessionId: existing.id }),
+        )
+        await waitFor(() =>
+            expect(result.current.currentSessionId).toBe("existing-A"),
+        )
+
+        let releaseList!: () => void
+        listMetadataGate = new Promise<void>((resolve) => {
+            releaseList = resolve
+        })
+        listMetadataThrows = true
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+        try {
+            // 1) When canBecomeCurrent returns false (e.g. scope aborted), currentSession stays existing-A
+            const onAbortedCreated = vi.fn()
+            let abortedSave!: Promise<boolean>
+            act(() => {
+                abortedSave = result.current.saveCurrentSession(
+                    {
+                        messages: [],
+                        xmlSnapshots: [],
+                        diagramXml: "<mxfile>aborted-G</mxfile>",
+                        title: "Aborted G",
+                    },
+                    result.current.getSaveTicket(),
+                    {
+                        createNew: true,
+                        silentError: true,
+                        canBecomeCurrent: () => false,
+                        onCreated: onAbortedCreated,
+                    },
+                )
+            })
+            await act(async () => {
+                await waitFor(() => expect(pendingWrites).toHaveLength(1))
+                pendingWrites.shift()?.()
+                expect(await abortedSave).toBe(true)
+            })
+            expect(onAbortedCreated).toHaveBeenCalledWith(
+                expect.objectContaining({ becameCurrent: false }),
+            )
+            expect(result.current.currentSessionId).toBe("existing-A")
+
+            // 2) Normal createNew resolves on the same turn without waiting for blocked refreshSessions
+            let createdId = ""
+            let save!: Promise<boolean>
+            act(() => {
+                save = result.current.saveCurrentSession(
+                    {
+                        messages: [],
+                        xmlSnapshots: [],
+                        diagramXml: "<mxfile>guest-G</mxfile>",
+                        title: "Guest G",
+                    },
+                    result.current.getSaveTicket(),
+                    {
+                        createNew: true,
+                        silentError: true,
+                        onCreated: ({ sessionId }) => {
+                            createdId = sessionId
+                        },
+                    },
+                )
+            })
+            await act(async () => {
+                await waitFor(() => expect(pendingWrites).toHaveLength(1))
+                pendingWrites.shift()?.()
+                // Must resolve while listMetadataGate is STILL pending!
+                expect(await save).toBe(true)
+            })
+            expect(createdId).toBeTruthy()
+            expect(result.current.currentSessionId).toBe(createdId)
+            expect(stored.get(createdId)?.diagramXml).toBe(
+                "<mxfile>guest-G</mxfile>",
+            )
+
+            // Releasing the slow failing refreshSessions leaves the saved session intact
+            await act(async () => {
+                releaseList()
+                await new Promise((r) => setTimeout(r, 0))
+            })
+            expect(result.current.currentSessionId).toBe(createdId)
+            expect(stored.get(createdId)?.diagramXml).toBe(
+                "<mxfile>guest-G</mxfile>",
+            )
+            expect(warn).toHaveBeenCalled()
+        } finally {
+            listMetadataGate = Promise.resolve()
+            listMetadataThrows = false
+            warn.mockRestore()
+        }
     })
 })

@@ -46,6 +46,8 @@ export interface SaveSessionOptions {
     createNew?: boolean
     /** Skip the generic failure toast when the caller displays a contextual error */
     silentError?: boolean
+    /** Optional caller guard before making a newly created session active on screen */
+    canBecomeCurrent?: () => boolean
     /** Reports the newly created session id and whether it became the active session on screen */
     onCreated?: (result: { sessionId: string; becameCurrent: boolean }) => void
 }
@@ -374,34 +376,9 @@ export function useSessionManager(
                         return false
                     }
                     savedSeqRef.current = seq
-                    try {
-                        const deleted = await enforceSessionLimit(
-                            () => openingSessionRef.current?.id,
-                        )
-                        // The oldest diagram made room for this one and is gone
-                        // for good: name it, and the limit behind it
-                        for (const title of deleted) {
-                            toast.info(
-                                formatMessage(
-                                    dict.sessionHistory.limitDeleted,
-                                    {
-                                        max: MAX_SESSIONS,
-                                        title:
-                                            title === "New Chat"
-                                                ? dict.workspace.untitled
-                                                : title,
-                                    },
-                                ),
-                                { duration: 10000 },
-                            )
-                        }
-                    } catch (error) {
-                        console.warn(
-                            "Failed to enforce session limit after save:",
-                            error,
-                        )
-                    }
-                    const becameCurrent = stillOnScreen()
+                    const becameCurrent =
+                        stillOnScreen() &&
+                        (options?.canBecomeCurrent?.() ?? true)
                     if (becameCurrent) {
                         if (createNew) {
                             chatGenerationRef.current++
@@ -414,14 +391,48 @@ export function useSessionManager(
                         sessionId: newSession.id,
                         becameCurrent,
                     })
-                    try {
-                        await refreshSessions()
-                    } catch (error) {
-                        console.warn(
-                            "Failed to refresh sessions after save:",
-                            error,
-                        )
-                    }
+                    // Run limit pruning and list refresh after returning so callers
+                    // (e.g. guest draft import) switch the canvas on the same turn
+                    // without an async window where currentSessionRef diverges.
+                    void (async () => {
+                        try {
+                            const deleted = await enforceSessionLimit(
+                                () =>
+                                    openingSessionRef.current?.id ??
+                                    currentSessionRef.current?.id,
+                            )
+                            // The oldest diagram made room for this one and is gone
+                            // for good: name it, and the limit behind it
+                            for (const title of deleted) {
+                                toast.info(
+                                    formatMessage(
+                                        dict.sessionHistory.limitDeleted,
+                                        {
+                                            max: MAX_SESSIONS,
+                                            title:
+                                                title === "New Chat"
+                                                    ? dict.workspace.untitled
+                                                    : title,
+                                        },
+                                    ),
+                                    { duration: 10000 },
+                                )
+                            }
+                        } catch (error) {
+                            console.warn(
+                                "Failed to enforce session limit after save:",
+                                error,
+                            )
+                        }
+                        try {
+                            await refreshSessions()
+                        } catch (error) {
+                            console.warn(
+                                "Failed to refresh sessions after save:",
+                                error,
+                            )
+                        }
+                    })()
                     return true
                 }
 
