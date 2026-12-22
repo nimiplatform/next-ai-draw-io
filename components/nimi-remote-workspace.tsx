@@ -21,10 +21,6 @@ import {
     type DrawingWorkspace,
     watchDrawingFileInputs,
 } from "@/lib/nimi/remote-workspace"
-import {
-    isRevokedSessionSnapshot,
-    REVOCATION_REASON_CODES,
-} from "@/lib/nimi/runtime-guard"
 import { resetPrivateWorkspaceState } from "@/lib/nimi/workspace-isolation"
 import { STORAGE_KEYS } from "@/lib/storage"
 
@@ -153,9 +149,8 @@ function WorkspaceFrame({
                     if (android) return scope
                     const current = session.getSnapshot()
                     return current.identity.status === "signed-in" &&
-                        current.identity.viewKey === identity.viewKey &&
-                        current.runtime.status === "connected"
-                        ? current.runtime.scope
+                        current.identity.viewKey === identity.viewKey
+                        ? (current.view?.scope ?? null)
                         : null
                 },
                 subscribe: (listener) => session.subscribe(listener),
@@ -338,13 +333,7 @@ function IdentityWorkspace({
         setSelected(undefined)
         destination.current = undefined
     }
-    const connectedScope =
-        snapshot.runtime.status === "connected" ? snapshot.runtime.scope : null
-    const retainedWebView =
-        snapshot.webView ??
-        (connectedScope
-            ? { viewKey: connectedScope.viewKey, scope: connectedScope }
-            : null)
+    const connectedScope = snapshot.view?.scope
 
     return (
         <>
@@ -409,9 +398,9 @@ function IdentityWorkspace({
                         android={android}
                     />
                 ) : null
-            ) : retainedWebView ? (
+            ) : snapshot.view ? (
                 <DiagramProvider
-                    key={retainedWebView.viewKey}
+                    key={snapshot.view.viewKey}
                     workspaceMode="private"
                 >
                     <div className="nimi-drawing-content">{children}</div>
@@ -435,58 +424,21 @@ export function RemoteDrawingWorkspace({
     children?: ReactNode
 }) {
     const sessionRef = useRef(session)
-    const hadPrivateSessionRef = useRef(false)
-    const manualSignOutRef = useRef(false)
     const prevPrivateKeyRef = useRef<string | null>(null)
     const [guestEpoch, setGuestEpoch] = useState(0)
 
     if (sessionRef.current !== session) {
         sessionRef.current = session
-        hadPrivateSessionRef.current = false
-        manualSignOutRef.current = false
         prevPrivateKeyRef.current = null
     }
 
-    if (
-        snapshot.runtime.status === "disconnected" &&
-        snapshot.runtime.reason === "signed-out"
-    ) {
-        manualSignOutRef.current = true
-    } else if (
-        snapshot.identity.status === "signed-in" &&
-        !snapshot.pendingRevocation &&
-        !REVOCATION_REASON_CODES.has(snapshot.issue?.reasonCode ?? "")
-    ) {
-        manualSignOutRef.current = false
-    }
-
-    const revoked = isRevokedSessionSnapshot(
-        snapshot,
-        hadPrivateSessionRef.current,
-        manualSignOutRef.current,
-    )
-
+    const { revoked, view } = snapshot
     const signedIn = snapshot.identity.status === "signed-in" && !revoked
-    const connectedScope =
-        signedIn && snapshot.runtime.status === "connected"
-            ? snapshot.runtime.scope
-            : null
-    const retainedWebView = signedIn
-        ? (snapshot.webView ??
-          (connectedScope
-              ? { viewKey: connectedScope.viewKey, scope: connectedScope }
-              : null))
-        : null
-
-    if (signedIn && (connectedScope || retainedWebView)) {
-        hadPrivateSessionRef.current = true
-    }
-
     const activePrivateKey = signedIn
         ? android
             ? snapshot.identity.viewKey
-            : retainedWebView
-              ? `${snapshot.identity.viewKey}:${retainedWebView.viewKey}`
+            : view
+              ? `${snapshot.identity.viewKey}:${view.viewKey}`
               : null
         : null
 
@@ -500,26 +452,19 @@ export function RemoteDrawingWorkspace({
             prevPrivateKeyRef.current !== activePrivateKey
         ) {
             resetPrivateWorkspaceState()
-            if (
-                manualSignOutRef.current &&
-                snapshot.identity.status === "signed-out" &&
-                !revoked
-            ) {
-                hadPrivateSessionRef.current = false
-            }
             prevPrivateKeyRef.current = activePrivateKey
             setGuestEpoch((epoch) => epoch + 1)
             return
         }
         prevPrivateKeyRef.current = activePrivateKey
-    }, [activePrivateKey, snapshot.identity.status, revoked])
+    }, [activePrivateKey])
 
     if (revoked || leavingPrivateView) {
         return null
     }
 
     if (signedIn) {
-        if (android || retainedWebView) {
+        if (android || view) {
             return (
                 <IdentityWorkspace
                     key={snapshot.identity.viewKey}

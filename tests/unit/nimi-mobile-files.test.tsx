@@ -58,7 +58,8 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
     oldScope.signal = oldController.signal
     state.snapshot = {
         identity,
-        runtime: { status: "connected", scope: oldScope },
+        view: { viewKey: "old", scope: oldScope },
+        revoked: false,
     }
     const view = render(
         <RemoteDrawingWorkspace
@@ -76,7 +77,7 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
     const chooser = view.container.querySelector('input[type="file"]')
     if (!chooser) throw new Error("Missing system picker input")
     oldController.abort()
-    state.snapshot = { identity, runtime: { status: "disconnected" } }
+    state.snapshot = { identity, view: null, revoked: false }
     view.rerender(
         <RemoteDrawingWorkspace
             session={mockSession}
@@ -99,8 +100,9 @@ it("keeps OS-selected bytes across scope replacement but requires a fresh matchi
     expect(oldChange).not.toHaveBeenCalled()
     state.snapshot = {
         identity,
-        runtime: {
-            status: "connected",
+        revoked: false,
+        view: {
+            viewKey: "new",
             scope: {
                 viewKey: "new",
                 signal: new AbortController().signal,

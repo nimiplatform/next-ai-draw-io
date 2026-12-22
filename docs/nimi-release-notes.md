@@ -1,3 +1,7 @@
+# 0.4.25
+
+- Keep the diagram editor’s account state in sync when the connection changes. If access ends, the previous session can no longer submit diagram edits.
+
 # 0.4.24 — Diagram editing and model setup
 
 - Switch models during an editing session and keep working on the same diagram with its previous changes and conversation intact.

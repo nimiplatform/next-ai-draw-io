@@ -1,6 +1,6 @@
 {
     "name": "next-ai-draw-io",
-    "version": "0.4.24",
+    "version": "0.4.25",
     "license": "Apache-2.0",
     "private": true,
     "main": "dist-electron/main.js",
@@ -52,9 +52,9 @@
         "build:electron:windows": "node scripts/package-nimi-electron.mjs --target=windows-x86_64"
     },
     "dependencies": {
-        "@nimiplatform/app-shell": "^0.27.0",
+        "@nimiplatform/app-shell": "^0.28.0",
         "@nimiplatform/kit": "^0.27.0",
-        "@nimiplatform/sdk": "^0.27.0",
+        "@nimiplatform/sdk": "^0.27.1",
         "@nimiplatform/sdk-adapter-vercel-ai": "^0.11.0",
         "@capacitor/android": "8.6.0",
         "@capacitor/core": "8.6.0",
@@ -82,7 +82,7 @@
         "@langfuse/otel": "^4.4.4",
         "@langfuse/tracing": "^4.4.9",
         "@next/third-parties": "^16.0.6",
-        "@nimiplatform/app-tools": "^0.18.0",
+        "@nimiplatform/app-tools": "^0.18.1",
         "@nimiplatform/nimi-coding": "0.7.1",
         "@opennextjs/cloudflare": "^1.20.16",
         "@opentelemetry/api": "^1.9.0",

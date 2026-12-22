@@ -60,7 +60,7 @@ async function setup() {
         client: { storage: { assets } },
     }
     unbind = bindNimiSession({
-        getSnapshot: () => ({ runtime: { status: "connected", scope } }),
+        getSnapshot: () => ({ view: { viewKey: "test", scope } }),
     } as unknown as NimiAppSession)
     const info = vi.spyOn(toast, "info")
     const { result, rerender } = renderHook(

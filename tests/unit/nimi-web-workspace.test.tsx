@@ -42,7 +42,8 @@ describe("Web RemoteDrawingWorkspace direct rendering & bootstrap scripts", () =
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
 
         const view = render(
@@ -63,11 +64,11 @@ describe("Web RemoteDrawingWorkspace direct rendering & bootstrap scripts", () =
         const initialToken = screen.getByTestId("workspace-child").textContent
         expect(initialToken).toBeTruthy()
 
-        // Transient reconnect: runtime drops then reconnects with conn-2 while webView.viewKey stays web-1-1
+        // Transient reconnect: runtime drops then reconnects with conn-2 while view.viewKey stays web-1-1
         const snapshotRecovering = {
             ...snapshot1,
             runtime: { status: "recovering" as const },
-            webView: { viewKey: "web-1-1", scope: null },
+            view: { viewKey: "web-1-1", scope: null },
         } as any
         view.rerender(
             <RemoteDrawingWorkspace
@@ -91,7 +92,7 @@ describe("Web RemoteDrawingWorkspace direct rendering & bootstrap scripts", () =
         const snapshotReconnected = {
             ...snapshot1,
             runtime: { status: "connected" as const, scope: scope2 },
-            webView: { viewKey: "web-1-1", scope: scope2 },
+            view: { viewKey: "web-1-1", scope: scope2 },
         } as any
         view.rerender(
             <RemoteDrawingWorkspace
@@ -111,7 +112,30 @@ describe("Web RemoteDrawingWorkspace direct rendering & bootstrap scripts", () =
         view.rerender(
             <RemoteDrawingWorkspace
                 session={mockSession}
-                snapshot={{ ...snapshotReconnected, pendingRevocation: true }}
+                snapshot={{ ...snapshotReconnected, revoked: true, view: null }}
+                android={false}
+                language="en"
+            >
+                <StatefulChild />
+            </RemoteDrawingWorkspace>,
+        )
+        expect(screen.queryByTestId("workspace-child")).toBeNull()
+    })
+
+    it("keeps a late-mounted revoked session out of both workspaces after the issue clears", () => {
+        render(
+            <RemoteDrawingWorkspace
+                session={mockSession}
+                snapshot={{
+                    identity: { status: "signed-out" },
+                    runtime: { status: "disconnected" },
+                    busy: "none",
+                    issue: null,
+                    pendingRevocation: false,
+                    revoked: true,
+                    view: null,
+                    webView: null,
+                }}
                 android={false}
                 language="en"
             >

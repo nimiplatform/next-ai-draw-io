@@ -16,11 +16,7 @@ import {
 import { DiagramProvider } from "@/contexts/diagram-context"
 import { useDictionary } from "@/hooks/use-dictionary"
 import { bindNimiSession } from "@/lib/nimi/client"
-import {
-    getDrawingShell,
-    isRevokedSessionSnapshot,
-    REVOCATION_REASON_CODES,
-} from "@/lib/nimi/runtime-guard"
+import { getDrawingShell } from "@/lib/nimi/runtime-guard"
 import { connectNimiSession } from "@/lib/nimi/session-connector"
 import { resetPrivateWorkspaceState } from "@/lib/nimi/workspace-isolation"
 import {
@@ -71,23 +67,8 @@ function ActiveSessionContent({
         prevDesktopViewKeyRef.current = null
     }
 
-    const connectedScope =
-        !remote &&
-        snapshot.identity.status === "signed-in" &&
-        snapshot.runtime.status === "connected"
-            ? snapshot.runtime.scope
-            : null
-
-    const desktopRevoked =
-        !remote &&
-        isRevokedSessionSnapshot(snapshot, hadPrivateSessionRef.current, false)
-
     const nextDesktopViewKey =
-        connectedScope &&
-        !desktopRevoked &&
-        !REVOCATION_REASON_CODES.has(snapshot.issue?.reasonCode ?? "")
-            ? connectedScope.viewKey
-            : null
+        remote || snapshot.revoked ? null : (snapshot.view?.viewKey ?? null)
 
     if (nextDesktopViewKey) {
         hadPrivateSessionRef.current = true
@@ -145,7 +126,7 @@ function ActiveSessionContent({
 
     if (
         hadPrivateSessionRef.current ||
-        desktopRevoked ||
+        snapshot.revoked ||
         snapshot.identity.status === "checking"
     ) {
         return null

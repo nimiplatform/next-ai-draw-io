@@ -2,21 +2,11 @@ import {
     getNimiShell,
     isNimiSlotReady,
     type NimiAppScope,
-    type NimiAppSessionSnapshot,
     type NimiRequireRuntimeOptions,
     type NimiShellElement,
     requireNimiRuntime,
 } from "@nimiplatform/app-shell"
 import { availableNimiScope, currentNimiIdentityKey } from "./client"
-
-export const REVOCATION_REASON_CODES = new Set([
-    "RUNTIME_CLIENT_SOURCE_PAUSED",
-    "RUNTIME_CLIENT_NOT_ADMITTED",
-    "SOURCE_NOT_ALLOWED",
-    "RUNTIME_CLIENT_CONTEXT_INVALID",
-    "PRIMARY_RUNTIME_BINDING_CHANGED",
-    "RUNTIME_CLIENT_SOURCE_CHANGED",
-])
 
 export function hasAuthenticatedNimiIdentity(): boolean {
     try {
@@ -24,23 +14,6 @@ export function hasAuthenticatedNimiIdentity(): boolean {
     } catch {
         return false
     }
-}
-
-export function isRevokedSessionSnapshot(
-    snapshot: NimiAppSessionSnapshot,
-    hadPrivateSession = false,
-    manualSignOut = false,
-): boolean {
-    const reasonCode = snapshot.issue?.reasonCode ?? ""
-    const unexpectedSignOut =
-        hadPrivateSession &&
-        snapshot.identity.status === "signed-out" &&
-        !manualSignOut
-    return (
-        Boolean(snapshot.pendingRevocation) ||
-        REVOCATION_REASON_CODES.has(reasonCode) ||
-        unexpectedSignOut
-    )
 }
 
 export function getDrawingShell(): NimiShellElement | null {

@@ -401,6 +401,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none",
             issue: null,
             pendingRevocation: false,
+            revoked: false,
+            view: null,
             webView: null,
         }) as any
 
@@ -579,7 +581,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
         const mockSession = createMockSession(connectedSnapshot) as any
 
@@ -619,14 +622,14 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
         )
         const token = screen.getByTestId("workspace-child").textContent
 
-        // Transient disconnect (retained: true via webView.viewKey): preserve mounted view & state
+        // Transient disconnect (retained: true via view.viewKey): preserve mounted view & state
         view.rerender(
             <RemoteDrawingWorkspace
                 session={mockSession}
                 snapshot={{
                     ...connectedSnapshot,
                     runtime: { status: "recovering" as const },
-                    webView: { viewKey: "web-1-1", scope: null },
+                    view: { viewKey: "web-1-1", scope: null },
                 }}
                 android={false}
                 language="en"
@@ -648,7 +651,9 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                 snapshot={{
                     ...connectedSnapshot,
                     runtime: { status: "unavailable" as const },
+                    view: null,
                     webView: null,
+                    revoked: true,
                     issue: {
                         area: "runtime",
                         message: "Paused",
@@ -686,7 +691,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
         const mockSession = createMockSession(connectedSnapshot) as any
 
@@ -733,6 +739,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                     busy: "none" as const,
                     issue: null,
                     pendingRevocation: false,
+                    revoked: false,
+                    view: null,
                     webView: null,
                 }}
                 android={false}
@@ -768,7 +776,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                 busy: "none" as const,
                 issue: null,
                 pendingRevocation: false,
-                webView: null,
+                revoked: false,
+                view: { viewKey: scope1.viewKey, scope: scope1 },
             },
             "home-managed",
         )
@@ -813,6 +822,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                     reasonCode: "RUNTIME_CLIENT_CONTEXT_INVALID",
                 },
                 pendingRevocation: false,
+                revoked: true,
+                view: null,
                 webView: null,
             })
         })
@@ -1160,7 +1171,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
         const mockSession = createMockSession(connectedSnapshot) as any
 
@@ -1217,7 +1229,9 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                     snapshot={{
                         ...connectedSnapshot,
                         runtime: { status: "unavailable" as const },
+                        view: null,
                         webView: null,
+                        revoked: true,
                         pendingRevocation: true,
                     }}
                     android={false}
@@ -1329,6 +1343,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
+            revoked: false,
+            view: null,
             webView: null,
         } as any
         const mockSession = createMockSession(disconnectedSnapshot) as any
@@ -1381,7 +1397,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                             busy: "none" as const,
                             issue: null,
                             pendingRevocation: false,
-                            webView: { viewKey: "web-1-1", scope: scope1 },
+                            revoked: false,
+                            view: { viewKey: "web-1-1", scope: scope1 },
                         } as any
                     }
                     android={false}
@@ -1616,6 +1633,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
+            revoked: false,
+            view: null,
             webView: null,
         } as any
         const mockSession = createMockSession(
@@ -1707,7 +1726,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
 
         reloadedView.rerender(
@@ -1771,7 +1791,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
         const mockSession = createMockSession(connectedSnapshot) as any
 
@@ -1832,7 +1853,7 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                     snapshot={{
                         ...connectedSnapshot,
                         runtime: { status: "recovering" as const },
-                        webView: { viewKey: "web-1-1", scope: null },
+                        view: { viewKey: "web-1-1", scope: null },
                     }}
                     android={false}
                     language="en"
@@ -1861,7 +1882,9 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                     snapshot={{
                         ...connectedSnapshot,
                         runtime: { status: "unavailable" as const },
+                        view: null,
                         webView: null,
+                        revoked: true,
                         issue: {
                             area: "runtime",
                             message: "Paused",
@@ -1898,6 +1921,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                         busy: "none" as const,
                         issue: null,
                         pendingRevocation: false,
+                        revoked: false,
+                        view: null,
                         webView: null,
                     }}
                     android={false}
@@ -1947,7 +1972,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
             busy: "none" as const,
             issue: null,
             pendingRevocation: false,
-            webView: { viewKey: "web-1-1", scope: scope1 },
+            revoked: false,
+            view: { viewKey: "web-1-1", scope: scope1 },
         } as any
         const mockSession = createMockSession(connectedSnapshot) as any
 
@@ -1991,7 +2017,7 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                     snapshot={{
                         ...connectedSnapshot,
                         runtime: { status: "recovering" as const },
-                        webView: { viewKey: "web-1-1", scope: null },
+                        view: { viewKey: "web-1-1", scope: null },
                     }}
                     android={false}
                     language="en"
@@ -2028,6 +2054,8 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
                         busy: "none" as const,
                         issue: null,
                         pendingRevocation: false,
+                        revoked: false,
+                        view: null,
                         webView: null,
                     }}
                     android={false}

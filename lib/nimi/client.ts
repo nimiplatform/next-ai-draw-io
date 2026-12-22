@@ -107,16 +107,15 @@ export function currentNimiIdentityKey(): string {
     if (documentIdentity) {
         return documentIdentity
     }
-    const identity = activeSession?.getSnapshot().identity
-    if (identity?.status !== "signed-in")
+    const snapshot = activeSession?.getSnapshot()
+    if (snapshot?.revoked || snapshot?.identity.status !== "signed-in")
         throw new Error("A verified Nimi identity is required.")
-    return identity.viewKey
+    return snapshot.identity.viewKey
 }
 
 export function availableNimiScope(): NimiAppScope | null {
     if (documentScope) return documentScope()
-    const runtime = activeSession?.getSnapshot().runtime
-    return runtime?.status === "connected" ? runtime.scope : null
+    return activeSession?.getSnapshot().view?.scope ?? null
 }
 
 export function subscribeNimiScope(listener: () => void) {
