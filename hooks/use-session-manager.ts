@@ -149,19 +149,17 @@ export function useSessionManager(
     const savedSeqRef = useRef(0)
 
     const beforeUrlSwitchRef = useRef<(() => Promise<void>) | null>(null)
-    // The chat about to be put on screen, while the one on screen is saved
-    const openingSessionRef = useRef<{ id: string } | null>(null)
+    // Opening from history and from a URL can overlap. Each read owns its
+    // protection until it puts the chat on screen or abandons the switch.
+    const openingSessionsRef = useRef(new Set<{ id: string }>())
     const whileOpening = useCallback(
         async <T>(id: string, fn: () => Promise<T>): Promise<T> => {
-            // Its own: another one opened meanwhile sets another
             const opening = { id }
-            openingSessionRef.current = opening
+            openingSessionsRef.current.add(opening)
             try {
                 return await fn()
             } finally {
-                if (openingSessionRef.current === opening) {
-                    openingSessionRef.current = null
-                }
+                openingSessionsRef.current.delete(opening)
             }
         },
         [],
@@ -231,8 +229,8 @@ export function useSessionManager(
         urlChangeSequenceRef.current++
         const currentSequence = urlChangeSequenceRef.current
 
-        async function handleSessionIdChange() {
-            if (initialSessionId) {
+        if (initialSessionId) {
+            void whileOpening(initialSessionId, async () => {
                 const generation = chatGenerationRef.current
                 // URL has session ID - load it
                 const session = await getSession(initialSessionId)
@@ -250,27 +248,20 @@ export function useSessionManager(
                 if (session && currentSessionRef.current?.id !== session.id) {
                     // The chat on screen is saved first. Meanwhile the URL
                     // may change again, or another chat come on screen.
-                    await whileOpening(session.id, async () => {
-                        try {
-                            await beforeUrlSwitchRef.current?.()
-                        } catch (error) {
-                            console.warn("Failed to save the chat left:", error)
-                        }
-                    })
+                    try {
+                        await beforeUrlSwitchRef.current?.()
+                    } catch (error) {
+                        console.warn("Failed to save the chat left:", error)
+                    }
                     if (currentSequence !== urlChangeSequenceRef.current) {
                         return
                     }
                     if (generation !== chatGenerationRef.current) return
                     changeChat(session)
                 }
-            }
-            // Removed: else clause that clears session
-            // Clearing is now handled explicitly by clearCurrentSession()
-            // This prevents race conditions when URL update is async
+            })
         }
-
-        handleSessionIdChange()
-    }, [initialSessionId, isAvailable, changeChat])
+    }, [initialSessionId, isAvailable, changeChat, whileOpening])
 
     // Refresh sessions on window focus (multi-tab sync), at most once per interval
     const lastFocusRefreshRef = useRef(0)
@@ -292,26 +283,25 @@ export function useSessionManager(
         async (id: string): Promise<SessionData | null> => {
             if (id === currentSessionId) return null
 
-            // The caller saved the chat on screen if it had changes
+            return whileOpening(id, async () => {
+                const session = await getSession(id)
+                if (!session) {
+                    console.error("Session not found:", id)
+                    return null
+                }
 
-            // Load the target session
-            const session = await getSession(id)
-            if (!session) {
-                console.error("Session not found:", id)
-                return null
-            }
+                changeChat(session)
 
-            changeChat(session)
-
-            return {
-                messages: session.messages,
-                xmlSnapshots: session.xmlSnapshots,
-                diagramXml: session.diagramXml,
-                thumbnailDataUrl: session.thumbnailDataUrl,
-                versions: session.versions,
-            }
+                return {
+                    messages: session.messages,
+                    xmlSnapshots: session.xmlSnapshots,
+                    diagramXml: session.diagramXml,
+                    thumbnailDataUrl: session.thumbnailDataUrl,
+                    versions: session.versions,
+                }
+            })
         },
-        [currentSessionId, changeChat],
+        [currentSessionId, changeChat, whileOpening],
     )
 
     // Delete a session
@@ -397,9 +387,11 @@ export function useSessionManager(
                     void (async () => {
                         try {
                             const deleted = await enforceSessionLimit(
-                                () =>
-                                    openingSessionRef.current?.id ??
-                                    currentSessionRef.current?.id,
+                                (id) =>
+                                    currentSessionRef.current?.id === id ||
+                                    [...openingSessionsRef.current].some(
+                                        (opening) => opening.id === id,
+                                    ),
                             )
                             // The oldest diagram made room for this one and is gone
                             // for good: name it, and the limit behind it

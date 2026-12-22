@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid"
 import { diffDiagrams } from "@/lib/diagram-diff"
 import type { DiagramVersion } from "@/stores/versions-store"
-import { isNimiRuntimeConnected } from "./nimi/client"
+import { currentNimiSessionSignal, isNimiRuntimeConnected } from "./nimi/client"
 import {
     listDocuments,
     readDocument,
@@ -140,35 +140,42 @@ export async function getSessionCount(): Promise<number> {
     return (await readSessionCount()) ?? 0
 }
 
-export async function deleteOldestSession(
-    keepId?: string,
-): Promise<string | null> {
-    if (!isStorageAvailable()) return null
-    const sessions = await getAllSessionMetadata()
-    for (let i = sessions.length - 1; i >= 0; i--) {
-        const candidate = sessions[i]
-        if (candidate && candidate.id !== keepId) {
-            await deleteSession(candidate.id)
-            return candidate.title
-        }
-    }
-    return null
-}
+// Background saves can observe the same excess. Serialize only the eviction
+// decisions and deletes within each workspace, never the foreground save.
+const evictionQueues = new WeakMap<AbortSignal, Promise<void>>()
 
 export async function enforceSessionLimit(
-    keep?: () => string | undefined,
+    keep?: (id: string) => boolean,
 ): Promise<string[]> {
     if (!isStorageAvailable()) return []
-    const deleted: string[] = []
-    const sessions = await getAllSessionMetadata()
-    if (sessions.length > MAX_SESSIONS) {
-        const toDelete = sessions.length - MAX_SESSIONS
-        for (let i = 0; i < toDelete; i++) {
-            const title = await deleteOldestSession(keep?.())
-            if (title !== null) deleted.push(title)
+    const signal = currentNimiSessionSignal()
+    const excess = (await getAllSessionMetadata()).length - MAX_SESSIONS
+    if (excess <= 0) return []
+
+    const previous = evictionQueues.get(signal) ?? Promise.resolve()
+    const result = previous.then(async () => {
+        const deleted: string[] = []
+        while (deleted.length < excess) {
+            signal.throwIfAborted()
+            const sessions = await getAllSessionMetadata()
+            signal.throwIfAborted()
+            if (sessions.length <= MAX_SESSIONS) break
+            // The user can open a different diagram while this list loads.
+            const candidate = sessions.findLast(({ id }) => !keep?.(id))
+            if (!candidate) break
+            await deleteSession(candidate.id)
+            deleted.push(candidate.title)
         }
-    }
-    return deleted
+        return deleted
+    })
+    evictionQueues.set(
+        signal,
+        result.then(
+            () => {},
+            () => {},
+        ),
+    )
+    return result
 }
 
 export async function renameSession(

@@ -3,6 +3,7 @@ import {
     cleanup,
     fireEvent,
     render,
+    renderHook,
     screen,
     waitFor,
 } from "@testing-library/react"
@@ -17,6 +18,8 @@ import {
 import { RemoteDrawingWorkspace } from "../../components/nimi-remote-workspace"
 import { NimiSessionBoundary } from "../../components/nimi-session-boundary"
 import { DiagramProvider, useDiagram } from "../../contexts/diagram-context"
+import { useSessionManager } from "../../hooks/use-session-manager"
+import * as documents from "../../lib/nimi/documents"
 import { readGuestDraft, writeGuestDraft } from "../../lib/nimi/guest-draft"
 import * as sessionStorageModule from "../../lib/session-storage"
 import { useCanvasStore } from "../../stores/canvas-store"
@@ -262,6 +265,132 @@ beforeEach(() => {
 afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+})
+
+describe("background session limit", () => {
+    beforeEach(() => {
+        state.connected = true
+        for (let i = 0; i < sessionStorageModule.MAX_SESSIONS; i++) {
+            const id = `D${i}`
+            state.docs.set(id, {
+                ...sessionStorageModule.createEmptySession(),
+                id,
+                title: id,
+                updatedAt: i,
+            })
+        }
+    })
+
+    it.each([
+        ["D0", "D1"],
+        ["D1", "D0"],
+    ])(
+        "keeps current %s and opening %s when they change during the eviction read",
+        async (current, opening) => {
+            const { result } = renderHook(() => useSessionManager())
+            await waitFor(() => expect(result.current.isAvailable).toBe(true))
+            const listing = Promise.withResolvers<void>()
+            const pending = Promise.withResolvers<void>()
+            let lists = 0
+            state.onList = async () => {
+                if (++lists === 2) await listing.promise
+            }
+            await act(async () => {
+                expect(
+                    await result.current.saveCurrentSession({
+                        messages: [],
+                        xmlSnapshots: [],
+                        diagramXml: sampleEditedXml,
+                    }),
+                ).toBe(true)
+            })
+            expect(lists).toBe(2)
+            await act(async () => {
+                await result.current.switchSession(current)
+            })
+            const open = result.current.whileOpening(
+                opening,
+                () => pending.promise,
+            )
+            await act(async () => listing.resolve())
+            pending.resolve()
+            await open
+
+            expect(state.docs.has(current)).toBe(true)
+            expect(state.docs.has(opening)).toBe(true)
+            expect(state.docs.has("D2")).toBe(false)
+            expect(state.docs.size).toBe(sessionStorageModule.MAX_SESSIONS)
+            expect(toast.info).toHaveBeenCalledOnce()
+        },
+    )
+
+    it("does not spend the same excess twice across overlapping cleanups", async () => {
+        const extra = sessionStorageModule.createEmptySession()
+        state.docs.set(extra.id, extra)
+        const listing = Promise.withResolvers<void>()
+        let lists = 0
+        state.onList = async () => {
+            if (++lists === 2) await listing.promise
+        }
+        const first = sessionStorageModule.enforceSessionLimit()
+        await waitFor(() => expect(lists).toBe(2))
+        const second = sessionStorageModule.enforceSessionLimit()
+        // Let a competing cleanup run while the first read is blocked.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        listing.resolve()
+        expect((await Promise.all([first, second])).flat()).toEqual(["D0"])
+        expect(state.docs.size).toBe(sessionStorageModule.MAX_SESSIONS)
+    })
+
+    it("stops when a manual deletion already made room during the eviction read", async () => {
+        const extra = sessionStorageModule.createEmptySession()
+        state.docs.set(extra.id, extra)
+        let lists = 0
+        state.onList = async () => {
+            if (++lists === 2) await sessionStorageModule.deleteSession("D4")
+        }
+        expect(await sessionStorageModule.enforceSessionLimit()).toEqual([])
+        expect(state.docs.size).toBe(sessionStorageModule.MAX_SESSIONS)
+    })
+
+    it.each(["URL", "switchSession"])(
+        "protects a pending %s read before the diagram loads",
+        async (via) => {
+            const { result, rerender } = renderHook(
+                (id: string | null) =>
+                    useSessionManager({ initialSessionId: id }),
+                { initialProps: null as string | null },
+            )
+            await waitFor(() => expect(result.current.isAvailable).toBe(true))
+            const listing = Promise.withResolvers<void>()
+            const loading = Promise.withResolvers<void>()
+            state.onList = () => listing.promise
+            await act(async () => {
+                await result.current.saveCurrentSession({
+                    messages: [],
+                    xmlSnapshots: [],
+                    diagramXml: sampleEditedXml,
+                })
+            })
+            const read = documents.readDocument
+            vi.spyOn(documents, "readDocument").mockImplementationOnce(
+                async (collection, id) => {
+                    await loading.promise
+                    return read(collection, id)
+                },
+            )
+            if (via === "URL") rerender("D0")
+            else void result.current.switchSession("D0")
+            expect(documents.readDocument).toHaveBeenCalledWith(
+                "sessions",
+                "D0",
+            )
+            await act(async () => listing.resolve())
+            await act(async () => loading.resolve())
+            expect(result.current.currentSessionId).toBe("D0")
+            expect(state.docs.has("D1")).toBe(false)
+        },
+    )
 })
 
 describe("P04 guest/Web editing, on-demand runtime, and session boundary isolation", () => {
