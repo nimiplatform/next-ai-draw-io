@@ -12,6 +12,9 @@ let deletedByLimit: string[] = []
 const storageError = new Error("The quota has been exceeded.")
 // A rename finds the chat, and storage refuses the renamed copy
 let renameWriteFails = false
+// Post-save metadata/limit refresh errors
+let enforceLimitThrows = false
+let listMetadataThrows = false
 
 vi.mock("@/hooks/use-dictionary", () => ({
     useDictionary: () => ({
@@ -35,7 +38,12 @@ vi.mock("@/lib/session-storage", async (importActual) => {
         lastSaveError: () => storageError,
         readSessionCount: async () => stored.size,
         MAX_SESSIONS: actual.MAX_SESSIONS,
-        enforceSessionLimit: async () => deletedByLimit,
+        enforceSessionLimit: async () => {
+            if (enforceLimitThrows) {
+                throw new Error("enforceSessionLimit RPC failed")
+            }
+            return deletedByLimit
+        },
         getSession: async (id: string) => {
             await readGate
             return stored.get(id) ?? null
@@ -43,14 +51,18 @@ vi.mock("@/lib/session-storage", async (importActual) => {
         deleteSession: async (id: string) => {
             stored.delete(id)
         },
-        getAllSessionMetadata: async () =>
-            [...stored.values()]
+        getAllSessionMetadata: async () => {
+            if (listMetadataThrows) {
+                throw new Error("getAllSessionMetadata RPC failed")
+            }
+            return [...stored.values()]
                 .map((s) => ({
                     id: s.id,
                     title: s.title,
                     updatedAt: s.updatedAt,
                 }))
-                .sort((a, b) => b.updatedAt - a.updatedAt),
+                .sort((a, b) => b.updatedAt - a.updatedAt)
+        },
         renameSession: async (id: string, title: string) => {
             const session = stored.get(id)
             if (!session) return null
@@ -110,6 +122,8 @@ describe("saving the chat on screen", () => {
     beforeEach(() => {
         stored.clear()
         pendingWrites = []
+        enforceLimitThrows = false
+        listMetadataThrows = false
     })
 
     it("creates one session when two saves of a new chat overlap", async () => {
@@ -239,6 +253,8 @@ describe("save tickets", () => {
     beforeEach(() => {
         stored.clear()
         pendingWrites = []
+        enforceLimitThrows = false
+        listMetadataThrows = false
     })
     const textOf = (session: any) => session?.messages[0].parts[0].text
     const said = (text: string) => ({
@@ -301,6 +317,8 @@ describe("a chat that was only opened", () => {
     beforeEach(() => {
         stored.clear()
         pendingWrites = []
+        enforceLimitThrows = false
+        listMetadataThrows = false
     })
     const chat = (id: string, updatedAt: number, texts: string[]) => ({
         id,
@@ -341,6 +359,8 @@ describe("the chat list", () => {
     beforeEach(() => {
         stored.clear()
         pendingWrites = []
+        enforceLimitThrows = false
+        listMetadataThrows = false
     })
     const chat = (id: string, updatedAt: number) => ({
         id,
@@ -461,5 +481,204 @@ describe("renaming the chat on screen", () => {
         expect(saveSession).not.toHaveBeenCalled()
         expect(stored.get("X")).toBe(newer)
         expect(toastUnexpectedError).toHaveBeenCalledTimes(1)
+    })
+
+    it("creates a new session without overwriting currentSession when createNew is set, and keeps currentSession intact on failure", async () => {
+        const existing = {
+            id: "existing-1",
+            title: "Existing Chat",
+            createdAt: 1000,
+            updatedAt: 1000,
+            messages: data.messages,
+            xmlSnapshots: [],
+            diagramXml: "<mxfile/>",
+        }
+        stored.set(existing.id, existing)
+        const { result } = renderHook(() =>
+            useSessionManager({ initialSessionId: existing.id }),
+        )
+        await waitFor(() =>
+            expect(result.current.currentSessionId).toBe("existing-1"),
+        )
+
+        // Failed createNew with silentError keeps existing session untouched and skips generic toast
+        vi.mocked(toastUnexpectedError).mockClear()
+        vi.mocked(saveSession).mockResolvedValueOnce(false)
+        let failedSave!: Promise<boolean>
+        act(() => {
+            failedSave = result.current.saveCurrentSession(
+                {
+                    messages: [],
+                    xmlSnapshots: [],
+                    diagramXml: "<mxfile>guest</mxfile>",
+                    title: "Imported Draft",
+                },
+                result.current.getSaveTicket(),
+                { createNew: true, silentError: true },
+            )
+        })
+        await finishWrites()
+        expect(await failedSave).toBe(false)
+        expect(result.current.currentSessionId).toBe("existing-1")
+        expect(stored.get("existing-1")).toEqual(existing)
+        expect(toastUnexpectedError).not.toHaveBeenCalled()
+
+        // Successful createNew creates a separate session without overwriting existing-1
+        let createdSave!: Promise<boolean>
+        act(() => {
+            createdSave = result.current.saveCurrentSession(
+                {
+                    messages: [],
+                    xmlSnapshots: [],
+                    diagramXml: "<mxfile>guest</mxfile>",
+                    title: "Imported Draft",
+                },
+                result.current.getSaveTicket(),
+                { createNew: true, silentError: true },
+            )
+        })
+        await finishWrites()
+        expect(await createdSave).toBe(true)
+        expect(stored.size).toBe(2)
+        expect(stored.get("existing-1")).toEqual(existing)
+        expect(result.current.currentSessionId).not.toBe("existing-1")
+        expect(result.current.currentSession?.title).toBe("Imported Draft")
+    })
+
+    it("bumps chatGeneration on createNew even when currentSession was null so stale pre-import saves cannot clobber it", async () => {
+        const { result } = await setup()
+        expect(result.current.currentSessionId).toBeNull()
+
+        // Capture a stale ticket before createNew (as a pre-import autosave or visibilitychange would)
+        const stalePreImportTicket = result.current.getSaveTicket()
+        const importTicket = result.current.getSaveTicket()
+
+        let createdId = ""
+        let importSave!: Promise<boolean>
+        let staleSave!: Promise<boolean>
+        act(() => {
+            importSave = result.current.saveCurrentSession(
+                {
+                    messages: [],
+                    xmlSnapshots: [],
+                    diagramXml: "<mxfile>imported-guest</mxfile>",
+                    title: "Imported Draft",
+                },
+                importTicket,
+                {
+                    createNew: true,
+                    silentError: true,
+                    onCreated: ({ sessionId }) => {
+                        createdId = sessionId
+                    },
+                },
+            )
+            // Enqueued after createNew with the pre-import generation
+            staleSave = result.current.saveCurrentSession(
+                {
+                    messages: [],
+                    xmlSnapshots: [],
+                    diagramXml: "<mxfile>stale-pre-import</mxfile>",
+                    title: "Stale Draft",
+                },
+                stalePreImportTicket,
+            )
+        })
+
+        await finishWrites()
+        expect(await importSave).toBe(true)
+        expect(await staleSave).toBe(true)
+        expect(createdId).toBeTruthy()
+        expect(result.current.currentSessionId).toBe(createdId)
+        expect(stored.get(createdId)?.diagramXml).toBe(
+            "<mxfile>imported-guest</mxfile>",
+        )
+        expect(stored.get(createdId)?.title).toBe("Imported Draft")
+    })
+
+    it("keeps currentSessionId consistent and resolves true when enforceSessionLimit or refreshSessions throws after saveSession succeeds", async () => {
+        const { result } = await setup()
+        enforceLimitThrows = true
+        listMetadataThrows = true
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        try {
+            let createdId = ""
+            let save!: Promise<boolean>
+            act(() => {
+                save = result.current.saveCurrentSession(
+                    {
+                        messages: [],
+                        xmlSnapshots: [],
+                        diagramXml: "<mxfile>persisted</mxfile>",
+                        title: "Persisted Draft",
+                    },
+                    result.current.getSaveTicket(),
+                    {
+                        createNew: true,
+                        silentError: true,
+                        onCreated: ({ sessionId }) => {
+                            createdId = sessionId
+                        },
+                    },
+                )
+            })
+
+            await finishWrites()
+            expect(await save).toBe(true)
+            expect(createdId).toBeTruthy()
+            expect(result.current.currentSessionId).toBe(createdId)
+            expect(stored.get(createdId)?.diagramXml).toBe(
+                "<mxfile>persisted</mxfile>",
+            )
+            expect(warn).toHaveBeenCalled()
+        } finally {
+            enforceLimitThrows = false
+            listMetadataThrows = false
+            warn.mockRestore()
+        }
+    })
+
+    it("reports becameCurrent=false when user switches sessions while a createNew save is in flight", async () => {
+        const other = {
+            id: "session-B",
+            title: "Session B",
+            createdAt: 1000,
+            updatedAt: 1000,
+            messages: data.messages,
+            xmlSnapshots: [],
+            diagramXml: "<mxfile>session-b</mxfile>",
+        }
+        stored.set(other.id, other)
+
+        const { result } = await setup()
+        const onCreated = vi.fn()
+        let importSave!: Promise<boolean>
+        act(() => {
+            importSave = result.current.saveCurrentSession(
+                {
+                    messages: [],
+                    xmlSnapshots: [],
+                    diagramXml: "<mxfile>guest-bg</mxfile>",
+                    title: "Background Import",
+                },
+                result.current.getSaveTicket(),
+                { createNew: true, silentError: true, onCreated },
+            )
+        })
+
+        // User navigates to session-B while saveSession(newSession) is still awaiting
+        await act(async () => {
+            await result.current.switchSession("session-B")
+        })
+        expect(result.current.currentSessionId).toBe("session-B")
+
+        await finishWrites()
+        expect(await importSave).toBe(true)
+        expect(onCreated).toHaveBeenCalledWith(
+            expect.objectContaining({ becameCurrent: false }),
+        )
+        // Navigated-to session remains active; imported session is still stored in session list
+        expect(result.current.currentSessionId).toBe("session-B")
+        expect(stored.size).toBe(2)
     })
 })

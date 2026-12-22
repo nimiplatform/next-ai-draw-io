@@ -602,6 +602,8 @@
         "guestDraftTitle": "ゲスト編集中だった図をワークスペースへ送りますか？",
         "guestDraftDescription": "接続前に編集していた図があります。送信すると既存の図を上書きせず、Nimi ワークスペースに新しい図として保存されます。",
         "guestDraftImport": "ワークスペースへ送る",
+        "guestDraftRetry": "再送信する",
+        "guestDraftSaveFailed": "下書きを Nimi ワークスペースに保存できませんでした。下書きはこのまま保持されています。再送信するか .drawio をダウンロードしてください。",
         "guestDraftDownload": ".drawio をダウンロード",
         "guestDraftDiscard": "破棄"
     }

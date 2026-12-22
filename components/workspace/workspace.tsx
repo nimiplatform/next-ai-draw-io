@@ -456,8 +456,17 @@ function WorkspaceLayout() {
                             {dict.nimi.guestDraftDescription}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {engine.guestDraftImportError && (
+                        <p
+                            role="alert"
+                            className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                        >
+                            {engine.guestDraftImportError}
+                        </p>
+                    )}
                     <AlertDialogFooter className="flex-wrap gap-2">
                         <AlertDialogCancel
+                            disabled={engine.isImportingGuestDraft}
                             onClick={(event) => {
                                 event.preventDefault()
                                 engine.dismissGuestDraft()
@@ -487,12 +496,15 @@ function WorkspaceLayout() {
                             {dict.nimi.guestDraftDownload}
                         </button>
                         <AlertDialogAction
+                            disabled={engine.isImportingGuestDraft}
                             onClick={(event) => {
                                 event.preventDefault()
                                 void engine.importGuestDraft()
                             }}
                         >
-                            {dict.nimi.guestDraftImport}
+                            {engine.guestDraftImportError
+                                ? dict.nimi.guestDraftRetry
+                                : dict.nimi.guestDraftImport}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

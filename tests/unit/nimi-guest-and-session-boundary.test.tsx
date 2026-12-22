@@ -7,6 +7,7 @@ import {
     waitFor,
 } from "@testing-library/react"
 import { useState } from "react"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { LocaleProvider } from "../../components/canvas/locale-context"
 import {
@@ -17,8 +18,10 @@ import { RemoteDrawingWorkspace } from "../../components/nimi-remote-workspace"
 import { NimiSessionBoundary } from "../../components/nimi-session-boundary"
 import { DiagramProvider, useDiagram } from "../../contexts/diagram-context"
 import { readGuestDraft, writeGuestDraft } from "../../lib/nimi/guest-draft"
+import * as sessionStorageModule from "../../lib/session-storage"
 import { useCanvasStore } from "../../stores/canvas-store"
 import { useSettingsStore } from "../../stores/settings-store"
+import { useUiStore } from "../../stores/ui-store"
 import { useVersionsStore } from "../../stores/versions-store"
 
 const state = vi.hoisted(() => ({
@@ -27,6 +30,9 @@ const state = vi.hoisted(() => ({
     signal: new AbortController().signal,
     docs: new Map<string, any>(),
     writes: [] as any[],
+    writeError: null as Error | null,
+    listError: null as Error | null,
+    onWrite: null as (() => Promise<void>) | null,
     query: "",
     pathname: "/en",
     requireRuntimeCalls: [] as any[],
@@ -96,16 +102,26 @@ vi.mock("@/lib/nimi/remote-workspace", () => ({
 }))
 
 vi.mock("@/lib/nimi/documents", () => ({
-    listDocuments: async (collection: string) =>
-        collection === "sessions"
+    listDocuments: async (collection: string) => {
+        if (collection === "sessions" && state.listError) {
+            throw state.listError
+        }
+        return collection === "sessions"
             ? [...state.docs.values()].map((value) => structuredClone(value))
-            : [],
+            : []
+    },
     readDocument: async (collection: string, id: string) =>
         collection === "sessions"
             ? structuredClone(state.docs.get(id) || null)
             : null,
     writeDocument: async (collection: string, id: string, value: any) => {
         if (collection === "sessions") {
+            if (state.onWrite) {
+                await state.onWrite()
+            }
+            if (state.writeError) {
+                throw state.writeError
+            }
             state.writes.push(structuredClone(value))
             state.docs.set(id, structuredClone(value))
         }
@@ -133,6 +149,12 @@ vi.mock("sonner", () => ({
 
 const sampleEditedXml =
     '<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Edited Guest Node" vertex="1" parent="1"><mxGeometry x="20" y="20" width="140" height="50" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
+const sampleEditedXml2 =
+    '<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Updated Offline Node" vertex="1" parent="1"><mxGeometry x="20" y="20" width="140" height="50" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
+const privateSecretXml =
+    '<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Private Account Secret Node" vertex="1" parent="1"><mxGeometry x="20" y="20" width="140" height="50" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
+const privateBlipXml =
+    '<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Private Secret During Blip" vertex="1" parent="1"><mxGeometry x="20" y="20" width="140" height="50" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
 
 function StatefulChild() {
     const [token] = useState(() => Math.random().toString(36).slice(2))
@@ -148,6 +170,9 @@ function Harness() {
             <output data-testid="chart-xml">{state.diagram.chartXML}</output>
             <output data-testid="draft-pending">
                 {engine.pendingGuestDraft ? engine.pendingGuestDraft.title : ""}
+            </output>
+            <output data-testid="draft-error">
+                {engine.guestDraftImportError ?? ""}
             </output>
             <input
                 aria-label="Prompt"
@@ -196,6 +221,9 @@ beforeEach(() => {
     state.signal = new AbortController().signal
     state.docs.clear()
     state.writes = []
+    state.writeError = null
+    state.listError = null
+    state.onWrite = null
     state.query = ""
     state.pathname = "/en"
     state.requireRuntimeCalls = []
@@ -209,6 +237,10 @@ beforeEach(() => {
     state.desktopSession = null
     state.diagram = undefined
     state.engine = undefined
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.info).mockClear()
+    vi.mocked(toast.dismiss).mockClear()
     sessionStorage.clear()
     localStorage.clear()
     useVersionsStore.getState().clear()
@@ -656,5 +688,1226 @@ describe("P04 guest/Web editing, on-demand runtime, and session boundary isolati
         )
         expect(useVersionsStore.getState().versions).toHaveLength(0)
         expect(useSettingsStore.getState().customSystemMessage).toBe("")
+    })
+
+    it("keeps guest draft intact when transfer save fails (returns false) and clears it only after retry succeeds", async () => {
+        const originalDraft = writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Guest Flowchart",
+            prompt: "Add retry monitoring",
+        })
+        expect(originalDraft).not.toBeNull()
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = new AbortController().signal
+
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Guest Flowchart",
+            ),
+        )
+
+        // First transfer attempt fails (writeDocument throws -> saveSession returns false)
+        state.writeError = new Error("Storage write failed")
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+
+        expect(state.writes).toHaveLength(0)
+        // Draft MUST stay intact in storage and in pendingGuestDraft for retry or download
+        expect(readGuestDraft()).toEqual(originalDraft)
+        expect(state.engine?.pendingGuestDraft).toEqual(originalDraft)
+        expect(screen.getByTestId("draft-error").textContent).toContain(
+            "Could not save your draft",
+        )
+        expect(toast.error).toHaveBeenCalledWith(
+            expect.stringContaining("Could not save your draft"),
+            { id: "guest-draft-import-failed" },
+        )
+        // Workspace canvas/versions must NOT be mutated on failed transfer
+        expect(useVersionsStore.getState().versions).toHaveLength(0)
+        expect(screen.getByTestId("chart-xml").textContent).toBe("")
+
+        // Retry succeeds once storage recovers
+        state.writeError = null
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+
+        await waitFor(() => expect(state.writes).toHaveLength(1))
+        expect(state.writes[0].diagramXml).toContain("Edited Guest Node")
+        expect(state.writes[0].title).toBe("Guest Flowchart")
+        expect(readGuestDraft()).toBeNull()
+        expect(state.engine?.pendingGuestDraft).toBeNull()
+        expect(screen.getByTestId("draft-error").textContent).toBe("")
+        expect(useVersionsStore.getState().versions).toHaveLength(1)
+        expect(
+            (screen.getByLabelText("Prompt") as HTMLInputElement).value,
+        ).toBe("Add retry monitoring")
+    })
+
+    it("keeps guest draft intact when saveSession rejects, when runtime is unavailable, or when scope aborts before save confirms", async () => {
+        const originalDraft = writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Resilient Draft",
+            prompt: "Keep on failure",
+        })
+        expect(originalDraft).not.toBeNull()
+
+        state.signedIn = true
+        state.connected = true
+        const controller = new AbortController()
+        state.signal = controller.signal
+
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Resilient Draft",
+            ),
+        )
+
+        // 1) saveSession itself throws/rejects before persistence is confirmed
+        vi.spyOn(sessionStorageModule, "saveSession").mockRejectedValueOnce(
+            new Error("Unexpected storage rejection"),
+        )
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+
+        expect(readGuestDraft()).toEqual(originalDraft)
+        expect(state.engine?.pendingGuestDraft).toEqual(originalDraft)
+        expect(screen.getByTestId("draft-error").textContent).toContain(
+            "Could not save your draft",
+        )
+        expect(toast.error).toHaveBeenCalled()
+
+        // 2) requireDrawingRuntime returns null while mounted (e.g. shell not ready & runtime disconnected)
+        vi.mocked(toast.error).mockClear()
+        state.connected = false
+        state.shell = null
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+
+        expect(readGuestDraft()).toEqual(originalDraft)
+        expect(state.engine?.pendingGuestDraft).toEqual(originalDraft)
+        expect(screen.getByTestId("draft-error").textContent).toContain(
+            "Could not save your draft",
+        )
+        expect(toast.error).toHaveBeenCalled()
+
+        // 3) Aborted scope returned from requireNimiRuntime exits cleanly without toast/state mutations
+        vi.mocked(toast.error).mockClear()
+        state.connected = true
+        controller.abort()
+        state.shell = Object.assign(new EventTarget(), {
+            ready: true,
+            ownerDocument: document,
+            scope: { signal: controller.signal },
+            getSlotState: () => null,
+            requireRuntime: () => ({
+                ok: true,
+                scope: { signal: controller.signal },
+            }),
+        })
+        state.requireRuntimeResult = {
+            ok: true,
+            scope: { signal: controller.signal },
+        }
+
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+
+        expect(readGuestDraft()).toEqual(originalDraft)
+        expect(state.engine?.pendingGuestDraft).toEqual(originalDraft)
+        expect(toast.error).not.toHaveBeenCalled()
+
+        // 4) Recover fresh scope and retry: transfer confirms and clears guest draft
+        const freshController = new AbortController()
+        state.signal = freshController.signal
+        state.shell = null
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+
+        await waitFor(() => expect(readGuestDraft()).toBeNull())
+        expect(state.engine?.pendingGuestDraft).toBeNull()
+        expect(screen.getByTestId("chart-xml").textContent).toContain(
+            "Edited Guest Node",
+        )
+    })
+
+    it("completes guest draft import cleanly even if refreshSessions/enforceSessionLimit throws after writeDocument succeeds", async () => {
+        writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Post-Write Refresh Fault",
+            prompt: "Keep prompt",
+        })
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = new AbortController().signal
+
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Post-Write Refresh Fault",
+            ),
+        )
+
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        state.listError = new Error("Transient list RPC timeout")
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+        warn.mockRestore()
+
+        expect(state.writes).toHaveLength(1)
+        const savedId = state.writes[0].id
+        expect(state.engine?.currentSessionId).toBe(savedId)
+        expect(readGuestDraft()).toBeNull()
+        expect(state.engine?.pendingGuestDraft).toBeNull()
+        expect(screen.getByTestId("draft-error").textContent).toBe("")
+        expect(toast.error).not.toHaveBeenCalled()
+        expect(screen.getByTestId("chart-xml").textContent).toContain(
+            "Edited Guest Node",
+        )
+        expect(useVersionsStore.getState().versions).toHaveLength(1)
+    })
+
+    it("cancels pending pre-import debounced and visibilitychange autosaves so they cannot clobber the imported session", async () => {
+        writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Imported Guest Flowchart",
+            prompt: "Keep imported",
+        })
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = new AbortController().signal
+
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Imported Guest Flowchart",
+            ),
+        )
+
+        // Pre-import edit on the blank private canvas schedules a debounced autosave and triggers visibilitychange
+        act(() => {
+            state.diagram?.loadDiagram(privateSecretXml, true)
+        })
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Account Secret Node",
+            ),
+        )
+
+        // Hold any write so visibilitychange and import overlap in-flight
+        const releases: Array<() => void> = []
+        state.onWrite = () =>
+            new Promise<void>((resolve) => {
+                releases.push(resolve)
+            })
+
+        Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            value: "hidden",
+        })
+        act(() => {
+            document.dispatchEvent(new Event("visibilitychange"))
+        })
+
+        let importPromise: Promise<void> | undefined
+        act(() => {
+            importPromise = state.engine?.importGuestDraft()
+        })
+
+        // Release all queued writes cleanly
+        await act(async () => {
+            for (let i = 0; i < 6; i++) {
+                while (releases.length > 0) {
+                    releases.shift()?.()
+                }
+                await new Promise((r) => setTimeout(r, 10))
+            }
+            await importPromise
+        })
+
+        // Restore visibilityState
+        Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            value: "visible",
+        })
+
+        const importedId = state.engine?.currentSessionId
+        expect(importedId).toBeTruthy()
+        if (!importedId) {
+            throw new Error("Expected imported session id")
+        }
+        expect(state.docs.get(importedId)?.diagramXml).toContain(
+            "Edited Guest Node",
+        )
+        expect(state.docs.get(importedId)?.title).toBe(
+            "Imported Guest Flowchart",
+        )
+        expect(readGuestDraft()).toBeNull()
+    })
+
+    it("does not pollute Zustand stores or show late error toasts when unmounted or signed out mid-import", async () => {
+        const identity = {
+            status: "signed-in" as const,
+            user: { displayName: "Alice", accountId: "acc-1" },
+            viewKey: "id-1",
+            signal: new AbortController().signal,
+        }
+        const scopeController = new AbortController()
+        const scope1 = {
+            viewKey: "conn-1",
+            signal: scopeController.signal,
+            client: {},
+        }
+        const connectedSnapshot = {
+            identity,
+            runtime: { status: "connected" as const, scope: scope1 },
+            busy: "none" as const,
+            issue: null,
+            pendingRevocation: false,
+            webView: { viewKey: "web-1-1", scope: scope1 },
+        } as any
+        const mockSession = createMockSession(connectedSnapshot) as any
+
+        // Subcase A: writeDocument succeeds right as user signs out / revokes mid-import
+        writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Mid-Unmount Draft",
+            prompt: "Should not leak into stores",
+        })
+        state.signedIn = true
+        state.connected = true
+        state.signal = scopeController.signal
+
+        let releaseWrite!: () => void
+        state.onWrite = () =>
+            new Promise<void>((resolve) => {
+                releaseWrite = resolve
+            })
+
+        const view = render(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={connectedSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Mid-Unmount Draft",
+            ),
+        )
+
+        let importPromise: Promise<void> | undefined
+        act(() => {
+            importPromise = state.engine?.importGuestDraft()
+        })
+        await waitFor(() => expect(releaseWrite).toBeTypeOf("function"))
+
+        // Revocation unmounts private workspace and runs resetPrivateWorkspaceState()
+        scopeController.abort()
+        state.connected = false
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={{
+                        ...connectedSnapshot,
+                        runtime: { status: "unavailable" as const },
+                        webView: null,
+                        pendingRevocation: true,
+                    }}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+        expect(useVersionsStore.getState().versions).toHaveLength(0)
+        expect(useUiStore.getState().heroDismissed).toBe(false)
+
+        // Late write completion resolves after unmount
+        await act(async () => {
+            releaseWrite()
+            await importPromise
+        })
+
+        // Persisted draft was cleared, AND global Zustand stores remain completely clean
+        expect(readGuestDraft()).toBeNull()
+        expect(useVersionsStore.getState().versions).toHaveLength(0)
+        expect(useUiStore.getState().heroDismissed).toBe(false)
+        expect(toast.error).not.toHaveBeenCalled()
+
+        // Subcase B: write fails mid-unmount -> guest draft stays intact, NO late toast or store mutations
+        view.unmount()
+        const failedDraft = writeGuestDraft({
+            xml: sampleEditedXml2,
+            title: "Failed Mid-Unmount Draft",
+            prompt: "",
+        })
+        const scopeController2 = new AbortController()
+        state.signedIn = true
+        state.connected = true
+        state.signal = scopeController2.signal
+        let releaseFailedWrite!: () => void
+        state.onWrite = () =>
+            new Promise<void>((resolve) => {
+                releaseFailedWrite = resolve
+            })
+        state.writeError = new Error("Aborted on sign-out")
+
+        const view2 = render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Failed Mid-Unmount Draft",
+            ),
+        )
+        let failedImportPromise: Promise<void> | undefined
+        act(() => {
+            failedImportPromise = state.engine?.importGuestDraft()
+        })
+        await waitFor(() => expect(releaseFailedWrite).toBeTypeOf("function"))
+
+        scopeController2.abort()
+        view2.unmount()
+        await act(async () => {
+            releaseFailedWrite()
+            await failedImportPromise
+        })
+
+        expect(readGuestDraft()).toEqual(failedDraft)
+        expect(useVersionsStore.getState().versions).toHaveLength(0)
+        expect(useUiStore.getState().heroDismissed).toBe(false)
+        expect(toast.error).not.toHaveBeenCalled()
+    })
+
+    it("prompts explicit transfer for an offline draft even when ?session=existing-1 is in the URL without overwriting existing-1", async () => {
+        const existingSession = {
+            id: "existing-1",
+            title: "Existing PC Session",
+            createdAt: 1000,
+            updatedAt: 1000,
+            messages: [
+                {
+                    id: "m-existing",
+                    role: "user",
+                    parts: [{ type: "text", text: "Existing prompt" }],
+                },
+            ],
+            xmlSnapshots: [],
+            diagramXml: privateSecretXml,
+            versions: [],
+        }
+        state.docs.set("existing-1", structuredClone(existingSession))
+        state.query = "session=existing-1"
+        window.history.replaceState(null, "", "/en?session=existing-1")
+
+        const identity = {
+            status: "signed-in" as const,
+            user: { displayName: "Alice", accountId: "acc-1" },
+            viewKey: "id-1",
+            signal: new AbortController().signal,
+        }
+        const disconnectedSnapshot = {
+            identity,
+            runtime: { status: "disconnected" as const },
+            busy: "none" as const,
+            issue: null,
+            pendingRevocation: false,
+            webView: null,
+        } as any
+        const mockSession = createMockSession(disconnectedSnapshot) as any
+
+        // User refreshes /en?session=existing-1 while PC is offline and edits offline
+        state.signedIn = true
+        state.connected = false
+        const view = render(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={disconnectedSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() => expect(state.engine?.isRestored).toBe(true))
+        act(() => {
+            state.diagram?.loadDiagram(sampleEditedXml, true)
+        })
+        await waitFor(() =>
+            expect(readGuestDraft()?.xml).toContain("Edited Guest Node"),
+        )
+
+        // PC reconnects with ?session=existing-1 still in URL
+        const scope1 = {
+            viewKey: "conn-1",
+            signal: new AbortController().signal,
+            client: {},
+        }
+        state.connected = true
+        state.signal = scope1.signal
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={
+                        {
+                            identity,
+                            runtime: {
+                                status: "connected" as const,
+                                scope: scope1,
+                            },
+                            busy: "none" as const,
+                            issue: null,
+                            pendingRevocation: false,
+                            webView: { viewKey: "web-1-1", scope: scope1 },
+                        } as any
+                    }
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        // Existing session loads AND offline draft is still offered for explicit transfer
+        await waitFor(() => {
+            expect(state.engine?.currentSessionId).toBe("existing-1")
+            expect(state.engine?.pendingGuestDraft?.xml).toContain(
+                "Edited Guest Node",
+            )
+        })
+        expect(state.writes).toHaveLength(0)
+
+        // User sends offline draft: creates a brand-new session without overwriting existing-1
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+        await waitFor(() => expect(state.writes).toHaveLength(1))
+        const importedId = state.writes[0].id
+        expect(importedId).not.toBe("existing-1")
+        expect(state.docs.get("existing-1")).toEqual(existingSession)
+        expect(state.docs.get(importedId)?.diagramXml).toContain(
+            "Edited Guest Node",
+        )
+        expect(readGuestDraft()).toBeNull()
+        expect(state.engine?.pendingGuestDraft).toBeNull()
+    })
+
+    it("does not clobber a session navigated to via Back/Forward while guest draft import is in flight", async () => {
+        const sessionB = {
+            id: "session-B",
+            title: "Session B",
+            createdAt: 1000,
+            updatedAt: 1000,
+            messages: [
+                {
+                    id: "m-b",
+                    role: "user",
+                    parts: [{ type: "text", text: "Show Session B" }],
+                },
+            ],
+            xmlSnapshots: [],
+            diagramXml: privateSecretXml,
+            versions: [
+                {
+                    id: "ver-b",
+                    number: 1,
+                    xml: privateSecretXml,
+                    turnIndex: 0,
+                    summary: {
+                        shapesAdded: 1,
+                        shapesRemoved: 0,
+                        shapesChanged: 0,
+                        edgesAdded: 0,
+                        edgesRemoved: 0,
+                        edgesChanged: 0,
+                    },
+                    touchedIds: ["2"],
+                    svg: "",
+                    onCanvas: true,
+                },
+            ],
+        }
+        state.docs.set("session-B", structuredClone(sessionB))
+        writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Background Guest Import",
+            prompt: "Guest prompt",
+        })
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = new AbortController().signal
+
+        const view = render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Background Guest Import",
+            ),
+        )
+
+        // Pause writeDocument so we can simulate Back/Forward navigation mid-import
+        let releaseWrite!: () => void
+        state.onWrite = () =>
+            new Promise<void>((resolve) => {
+                releaseWrite = resolve
+            })
+
+        let importPromise: Promise<void> | undefined
+        act(() => {
+            importPromise = state.engine?.importGuestDraft()
+        })
+        await waitFor(() => expect(releaseWrite).toBeTypeOf("function"))
+
+        // Browser Back/Forward navigates URL to ?session=session-B while import write is in flight
+        state.query = "session=session-B"
+        window.history.replaceState(null, "", "/en?session=session-B")
+        view.rerender(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() => {
+            expect(state.engine?.currentSessionId).toBe("session-B")
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Account Secret Node",
+            )
+        })
+
+        // Now import write finishes in background
+        await act(async () => {
+            releaseWrite()
+            await importPromise
+        })
+
+        // Imported draft is persisted in storage and guest draft is cleared/dismissed...
+        expect(state.docs.size).toBe(2)
+        expect(state.writes).toHaveLength(1)
+        expect(state.writes[0].diagramXml).toContain("Edited Guest Node")
+        expect(readGuestDraft()).toBeNull()
+        expect(state.engine?.pendingGuestDraft).toBeNull()
+
+        // ...AND navigated-to session-B on screen is NOT clobbered!
+        expect(state.engine?.currentSessionId).toBe("session-B")
+        expect(screen.getByTestId("chart-xml").textContent).toContain(
+            "Private Account Secret Node",
+        )
+        expect(screen.getByTestId("chart-xml").textContent).not.toContain(
+            "Edited Guest Node",
+        )
+        expect(useVersionsStore.getState().versions[0]?.id).toBe("ver-b")
+    })
+
+    it("does not clear a newer modified guest draft if storage changed while transfer save was in flight", async () => {
+        writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Draft A",
+            prompt: "Prompt A",
+        })
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = new AbortController().signal
+
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider workspaceMode="private">
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Draft A",
+            ),
+        )
+
+        // While writeDocument is awaiting, a newer draft replaces the stored entry
+        let releaseWrite!: () => void
+        state.onWrite = () =>
+            new Promise<void>((resolve) => {
+                releaseWrite = resolve
+            })
+
+        let importPromise: Promise<void> | undefined
+        act(() => {
+            importPromise = state.engine?.importGuestDraft()
+        })
+
+        await waitFor(() => expect(releaseWrite).toBeTypeOf("function"))
+        const newerDraft = {
+            id: "newer-draft-id",
+            xml: sampleEditedXml2,
+            title: "Draft B",
+            prompt: "Prompt B",
+            updatedAt: Date.now() + 5000,
+        }
+        sessionStorage.setItem(
+            "next-ai-draw-io:guest-draft:v1",
+            JSON.stringify(newerDraft),
+        )
+
+        await act(async () => {
+            releaseWrite()
+            await importPromise
+        })
+
+        expect(state.writes).toHaveLength(1)
+        expect(state.writes[0].title).toBe("Draft A")
+        // Newer Draft B must NOT be deleted by Draft A's completion
+        expect(readGuestDraft()).toEqual(newerDraft)
+        expect(state.engine?.pendingGuestDraft).toEqual(newerDraft)
+    })
+
+    it("persists edits while signed in with PC disconnected, restores on reload, and offers explicit transfer once PC connects", async () => {
+        const identity = {
+            status: "signed-in" as const,
+            user: { displayName: "Alice", accountId: "acc-1" },
+            viewKey: "id-1",
+            signal: new AbortController().signal,
+        }
+        const disconnectedSignedInSnapshot = {
+            identity,
+            runtime: { status: "disconnected" as const },
+            busy: "none" as const,
+            issue: null,
+            pendingRevocation: false,
+            webView: null,
+        } as any
+        const mockSession = createMockSession(
+            disconnectedSignedInSnapshot,
+        ) as any
+
+        // Signed in on Web, but PC runtime is NOT connected yet
+        state.signedIn = true
+        state.connected = false
+
+        const firstView = render(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={disconnectedSignedInSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() => expect(state.engine?.isRestored).toBe(true))
+
+        // Edit canvas and composer while signed-in + PC-disconnected
+        act(() => {
+            state.diagram?.loadDiagram(sampleEditedXml, true)
+        })
+        fireEvent.change(screen.getByLabelText("Prompt"), {
+            target: { value: "Offline signed-in prompt" },
+        })
+
+        await waitFor(() => {
+            const draft = readGuestDraft()
+            expect(draft?.xml).toContain("Edited Guest Node")
+            expect(draft?.prompt).toBe("Offline signed-in prompt")
+        })
+        expect(state.writes).toHaveLength(0)
+
+        // Simulate reload while still signed-in and PC disconnected
+        firstView.unmount()
+
+        const reloadedView = render(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={disconnectedSignedInSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Edited Guest Node",
+            ),
+        )
+        expect(
+            (screen.getByLabelText("Prompt") as HTMLInputElement).value,
+        ).toBe("Offline signed-in prompt")
+
+        // Edit further while still offline
+        act(() => {
+            state.diagram?.loadDiagram(sampleEditedXml2, true)
+        })
+        await waitFor(() =>
+            expect(readGuestDraft()?.xml).toContain("Updated Offline Node"),
+        )
+
+        // Now PC connects: RemoteDrawingWorkspace switches to private IdentityWorkspace
+        const scope1 = {
+            viewKey: "conn-1",
+            signal: new AbortController().signal,
+            client: {},
+        }
+        state.connected = true
+        state.signal = scope1.signal
+        const connectedSnapshot = {
+            identity,
+            runtime: { status: "connected" as const, scope: scope1 },
+            busy: "none" as const,
+            issue: null,
+            pendingRevocation: false,
+            webView: { viewKey: "web-1-1", scope: scope1 },
+        } as any
+
+        reloadedView.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={connectedSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        // Must offer explicit transfer without auto-uploading
+        await waitFor(() =>
+            expect(state.engine?.pendingGuestDraft?.xml).toContain(
+                "Updated Offline Node",
+            ),
+        )
+        expect(state.writes).toHaveLength(0)
+        expect(readGuestDraft()?.xml).toContain("Updated Offline Node")
+
+        // Explicit user transfer saves to PC workspace and clears guest draft
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Send to workspace" }),
+            )
+        })
+        await waitFor(() => expect(state.writes).toHaveLength(1))
+        expect(state.writes[0].diagramXml).toContain("Updated Offline Node")
+        expect(readGuestDraft()).toBeNull()
+        expect(state.engine?.pendingGuestDraft).toBeNull()
+    })
+
+    it("never leaks authenticated PC edits into guest scratchpad (even during transient disconnects) and preserves un-transferred guest drafts across sign-out/revocation", async () => {
+        const untouchedGuestDraft = writeGuestDraft({
+            xml: sampleEditedXml,
+            title: "Original Guest Draft",
+            prompt: "Keep me untouched",
+        })
+        expect(untouchedGuestDraft).not.toBeNull()
+
+        const identity = {
+            status: "signed-in" as const,
+            user: { displayName: "Alice", accountId: "acc-1" },
+            viewKey: "id-1",
+            signal: new AbortController().signal,
+        }
+        const scope1 = {
+            viewKey: "conn-1",
+            signal: new AbortController().signal,
+            client: {},
+        }
+        const connectedSnapshot = {
+            identity,
+            runtime: { status: "connected" as const, scope: scope1 },
+            busy: "none" as const,
+            issue: null,
+            pendingRevocation: false,
+            webView: { viewKey: "web-1-1", scope: scope1 },
+        } as any
+        const mockSession = createMockSession(connectedSnapshot) as any
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = scope1.signal
+
+        const view = render(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={connectedSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() =>
+            expect(screen.getByTestId("draft-pending").textContent).toBe(
+                "Original Guest Draft",
+            ),
+        )
+
+        // Edit private PC diagram while connected -> must NEVER overwrite guest draft
+        act(() => {
+            state.diagram?.loadDiagram(privateSecretXml, true)
+            useSettingsStore.setState({
+                customSystemMessage: "Private account system prompt",
+            })
+        })
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Account Secret Node",
+            ),
+        )
+        expect(readGuestDraft()).toEqual(untouchedGuestDraft)
+        // Direct writeGuestDraft call while connected is also refused
+        expect(
+            writeGuestDraft({
+                xml: privateSecretXml,
+                title: "Leak attempt",
+                prompt: "",
+            }),
+        ).toBeNull()
+        expect(readGuestDraft()).toEqual(untouchedGuestDraft)
+
+        // Transient disconnect inside retained private workspace -> still NEVER leaks into guest draft
+        state.connected = false
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={{
+                        ...connectedSnapshot,
+                        runtime: { status: "recovering" as const },
+                        webView: { viewKey: "web-1-1", scope: null },
+                    }}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+        act(() => {
+            state.diagram?.loadDiagram(privateBlipXml, true)
+        })
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Secret During Blip",
+            ),
+        )
+        expect(readGuestDraft()).toEqual(untouchedGuestDraft)
+
+        // Revocation: private workspace unmounts and clears state, while un-transferred guest draft stays byte-for-byte intact
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={{
+                        ...connectedSnapshot,
+                        runtime: { status: "unavailable" as const },
+                        webView: null,
+                        issue: {
+                            area: "runtime",
+                            message: "Paused",
+                            reasonCode: "RUNTIME_CLIENT_SOURCE_PAUSED",
+                        },
+                    }}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+        expect(screen.queryByTestId("chart-xml")).toBeNull()
+        expect(useSettingsStore.getState().customSystemMessage).toBe("")
+        expect(useVersionsStore.getState().versions).toHaveLength(0)
+        expect(readGuestDraft()).toEqual(untouchedGuestDraft)
+
+        // Manual sign-out after reconnect: private workspace state clears, while un-transferred guest draft remains intact and restores cleanly
+        state.signedIn = false
+        state.connected = false
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={{
+                        identity: { status: "signed-out" as const },
+                        runtime: {
+                            status: "disconnected" as const,
+                            reason: "signed-out" as const,
+                        },
+                        busy: "none" as const,
+                        issue: null,
+                        pendingRevocation: false,
+                        webView: null,
+                    }}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        expect(useSettingsStore.getState().customSystemMessage).toBe("")
+        expect(useVersionsStore.getState().versions).toHaveLength(0)
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Edited Guest Node",
+            ),
+        )
+        expect(screen.getByTestId("chart-xml").textContent).not.toContain(
+            "Private",
+        )
+        const preservedDraft = readGuestDraft()
+        expect(preservedDraft?.title).toBe("Original Guest Draft")
+        expect(preservedDraft?.prompt).toBe("Keep me untouched")
+        expect(preservedDraft?.xml).toContain("Edited Guest Node")
+        expect(preservedDraft?.xml).not.toContain("Private")
+    })
+
+    it("leaves guest scratchpad completely empty across private PC edits, transient disconnects, and sign-out when no guest draft existed", async () => {
+        expect(readGuestDraft()).toBeNull()
+
+        const identity = {
+            status: "signed-in" as const,
+            user: { displayName: "Alice", accountId: "acc-1" },
+            viewKey: "id-1",
+            signal: new AbortController().signal,
+        }
+        const scope1 = {
+            viewKey: "conn-1",
+            signal: new AbortController().signal,
+            client: {},
+        }
+        const connectedSnapshot = {
+            identity,
+            runtime: { status: "connected" as const, scope: scope1 },
+            busy: "none" as const,
+            issue: null,
+            pendingRevocation: false,
+            webView: { viewKey: "web-1-1", scope: scope1 },
+        } as any
+        const mockSession = createMockSession(connectedSnapshot) as any
+
+        state.signedIn = true
+        state.connected = true
+        state.signal = scope1.signal
+
+        const view = render(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={connectedSnapshot}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() => expect(state.engine?.isRestored).toBe(true))
+
+        act(() => {
+            state.diagram?.loadDiagram(privateSecretXml, true)
+        })
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Account Secret Node",
+            ),
+        )
+        expect(readGuestDraft()).toBeNull()
+
+        // Transient disconnect while editing private diagram
+        state.connected = false
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={{
+                        ...connectedSnapshot,
+                        runtime: { status: "recovering" as const },
+                        webView: { viewKey: "web-1-1", scope: null },
+                    }}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+        act(() => {
+            state.diagram?.loadDiagram(privateBlipXml, true)
+        })
+        await waitFor(() =>
+            expect(screen.getByTestId("chart-xml").textContent).toContain(
+                "Private Secret During Blip",
+            ),
+        )
+        expect(readGuestDraft()).toBeNull()
+
+        // Manual sign-out mounts a fresh blank guest workspace with zero private leaks
+        state.signedIn = false
+        state.connected = false
+        view.rerender(
+            <LocaleProvider locale="en">
+                <RemoteDrawingWorkspace
+                    session={mockSession}
+                    snapshot={{
+                        identity: { status: "signed-out" as const },
+                        runtime: {
+                            status: "disconnected" as const,
+                            reason: "signed-out" as const,
+                        },
+                        busy: "none" as const,
+                        issue: null,
+                        pendingRevocation: false,
+                        webView: null,
+                    }}
+                    android={false}
+                    language="en"
+                >
+                    <ChatEngineProvider>
+                        <Harness />
+                    </ChatEngineProvider>
+                </RemoteDrawingWorkspace>
+            </LocaleProvider>,
+        )
+
+        await waitFor(() => expect(state.engine?.isRestored).toBe(true))
+        expect(readGuestDraft()).toBeNull()
+        expect(screen.getByTestId("chart-xml").textContent).toBe("")
     })
 })

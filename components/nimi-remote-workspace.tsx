@@ -91,7 +91,7 @@ export function DrawingDocument({ children }: { children: ReactNode }) {
     }, [])
     if (!bound) return <p role="status">{error || "Opening drawing…"}</p>
     return (
-        <DiagramProvider>
+        <DiagramProvider workspaceMode="private">
             <div className="nimi-drawing-session">
                 <Suspense fallback={null}>
                     <RouteObserver workspace={bound} />
@@ -410,7 +410,10 @@ function IdentityWorkspace({
                     />
                 ) : null
             ) : retainedWebView ? (
-                <DiagramProvider key={retainedWebView.viewKey}>
+                <DiagramProvider
+                    key={retainedWebView.viewKey}
+                    workspaceMode="private"
+                >
                     <div className="nimi-drawing-content">{children}</div>
                 </DiagramProvider>
             ) : null}
@@ -537,7 +540,7 @@ export function RemoteDrawingWorkspace({
             return null
         }
         return (
-            <DiagramProvider key={`guest-${guestEpoch}`}>
+            <DiagramProvider key={`guest-${guestEpoch}`} workspaceMode="guest">
                 <div className="nimi-drawing-content">{children}</div>
             </DiagramProvider>
         )
@@ -552,7 +555,7 @@ export function RemoteDrawingWorkspace({
     }
 
     return (
-        <DiagramProvider key={`guest-${guestEpoch}`}>
+        <DiagramProvider key={`guest-${guestEpoch}`} workspaceMode="guest">
             <div className="nimi-drawing-content">{children}</div>
         </DiagramProvider>
     )

@@ -7,6 +7,7 @@ import {
     getToolName,
     isToolUIPart,
 } from "ai"
+import { nanoid } from "nanoid"
 import { useSearchParams } from "next/navigation"
 import type React from "react"
 import {
@@ -69,7 +70,9 @@ import { readDocument, writeDocument } from "@/lib/nimi/documents"
 import { saveExport } from "@/lib/nimi/files"
 import {
     clearGuestDraft,
+    clearMatchingGuestDraft,
     type GuestDrawingDraft,
+    isSameGuestDraft,
     readGuestDraft,
     writeGuestDraft,
 } from "@/lib/nimi/guest-draft"
@@ -106,7 +109,7 @@ import {
     useSettingsStore,
 } from "@/stores/settings-store"
 import { useUiStore } from "@/stores/ui-store"
-import { useVersionsStore } from "@/stores/versions-store"
+import { type DiagramVersion, useVersionsStore } from "@/stores/versions-store"
 import { APPENDED_FILE_SECTIONS_PATTERN } from "./message-text"
 import { useDiagramStreaming } from "./use-diagram-streaming"
 import { useVersions } from "./use-versions"
@@ -362,6 +365,8 @@ export interface ChatEngine {
     undoVersion: (versionId: string) => void
 
     pendingGuestDraft: GuestDrawingDraft | null
+    isImportingGuestDraft: boolean
+    guestDraftImportError: string | null
     importGuestDraft: () => Promise<void>
     dismissGuestDraft: () => void
 
@@ -390,6 +395,7 @@ export function ChatEngineProvider({
     children: React.ReactNode
 }) {
     const {
+        workspaceMode,
         loadDiagram: onDisplayChart,
         fetchDiagramXml,
         chartXML,
@@ -404,6 +410,7 @@ export function ChatEngineProvider({
         persistDiagramRef,
         saveNimiExportRef,
     } = useDiagram()
+    const isGuestWorkspace = workspaceMode === "guest"
     saveNimiExportRef.current = saveExport
 
     const dict = useDictionary()
@@ -430,6 +437,13 @@ export function ChatEngineProvider({
     const [input, setInputState] = useState("")
     const [pendingGuestDraft, setPendingGuestDraft] =
         useState<GuestDrawingDraft | null>(null)
+    const pendingGuestDraftRef = useRef<GuestDrawingDraft | null>(null)
+    pendingGuestDraftRef.current = pendingGuestDraft
+    const [isImportingGuestDraft, setIsImportingGuestDraft] = useState(false)
+    const [guestDraftImportError, setGuestDraftImportError] = useState<
+        string | null
+    >(null)
+    const importingGuestDraftRef = useRef(false)
     const checkedGuestDraftRef = useRef(false)
     const initialDrawingDraft = useRef(readDrawingDraft<string>("diagram"))
     const generationControllerRef = useRef(new AbortController())
@@ -483,7 +497,7 @@ export function ChatEngineProvider({
             setInputState(prompt)
             return
         }
-        if (!hasAuthenticatedNimiIdentity()) {
+        if (isGuestWorkspace) {
             const guestDraft = readGuestDraft()
             if (guestDraft) {
                 setPendingTitle(guestDraft.title)
@@ -1379,7 +1393,9 @@ export function ChatEngineProvider({
         lastSyncedSessionIdRef.current = newSessionId
         if (isOwnNewSession) {
             // Renamed while that first save ran: it has the old title
-            const title = pendingTitleRef.current
+            const title = importingGuestDraftRef.current
+                ? null
+                : pendingTitleRef.current
             setPendingTitle(null)
             if (title && title !== newSession.title) {
                 sessionManager.renameSession(newSession.id, title)
@@ -1599,10 +1615,12 @@ export function ChatEngineProvider({
         }
     }, [sessionManager.currentSessionId, urlSessionId])
 
-    // Keep guest-only scratchpad edits across same-tab OAuth sign-in or reload,
-    // and offer an explicit choice (never auto-uploading) once connected.
+    // Keep unconnected/guest scratchpad edits across same-tab OAuth sign-in,
+    // reload, or waiting for PC connection, and offer an explicit choice
+    // (never auto-uploading) once connected to a private workspace.
     useEffect(() => {
-        if (!isRestored || hasAuthenticatedNimiIdentity()) return
+        if (!isRestored || !isGuestWorkspace || sessionIsAvailable) return
+        if (isNimiRuntimeConnected()) return
         if (isRealDiagram(chartXML)) {
             writeGuestDraft({
                 xml: chartXML,
@@ -1610,21 +1628,32 @@ export function ChatEngineProvider({
                 prompt: input,
             })
         }
-    }, [isRestored, chartXML, pendingTitle, input])
+    }, [
+        isRestored,
+        isGuestWorkspace,
+        sessionIsAvailable,
+        chartXML,
+        pendingTitle,
+        input,
+    ])
 
     useEffect(() => {
         if (checkedGuestDraftRef.current) return
-        if (!isRestored || !sessionIsAvailable || !isNimiRuntimeConnected()) {
+        if (
+            isGuestWorkspace ||
+            !isRestored ||
+            !sessionIsAvailable ||
+            !isNimiRuntimeConnected()
+        ) {
             return
         }
         if (!hasAuthenticatedNimiIdentity()) return
         checkedGuestDraftRef.current = true
-        if (urlSessionId) return
         const draft = readGuestDraft()
         if (draft) {
             setPendingGuestDraft(draft)
         }
-    }, [isRestored, sessionIsAvailable, urlSessionId])
+    }, [isGuestWorkspace, isRestored, sessionIsAvailable])
 
     // Save when the page is hidden (more reliable than beforeunload for IndexedDB)
     useEffect(() => {
@@ -2550,7 +2579,7 @@ export function ChatEngineProvider({
             handleFileChange([])
             setUrlData(new Map())
         }
-        if (!hasAuthenticatedNimiIdentity()) {
+        if (isGuestWorkspace) {
             clearGuestDraft()
         }
         setLangfuseSessionId(newLangfuseSessionId())
@@ -2559,58 +2588,164 @@ export function ChatEngineProvider({
     }
 
     const dismissGuestDraft = useCallback(() => {
-        clearGuestDraft()
+        if (importingGuestDraftRef.current) return
+        const current = pendingGuestDraftRef.current
+        if (current) {
+            clearMatchingGuestDraft(current)
+        } else {
+            clearGuestDraft()
+        }
         setPendingGuestDraft(null)
+        setGuestDraftImportError(null)
+        toast.dismiss("guest-draft-import-failed")
     }, [])
 
     const importGuestDraft = async () => {
-        const draft = pendingGuestDraft
-        if (!draft || !canStartTurn()) return
-        const scope = await requireDrawingRuntime({
-            feature: dict.nimi.guestDraftImport,
-            action: "storage",
-        })
-        if (!scope) return
-        clearGuestDraft()
-        setPendingGuestDraft(null)
-        startNewChat(false)
-        lastSyncedSessionIdRef.current = null
-        const title = draft.title || undefined
-        setPendingTitle(title ?? null)
-        if (draft.prompt) setInput(draft.prompt)
-        onDisplayChart(draft.xml, true, "load")
-        useUiStore.getState().setHeroDismissed(true)
-        useUiStore.getState().setPanelOpen(true)
-        const pageId = viewedPageId()
-        const { summary, touchedIds } = diffDiagrams("", draft.xml, pageId)
-        const versionId = useVersionsStore.getState().addVersion({
-            xml: draft.xml,
-            ...(pageId && { pageId }),
-            turnIndex: -1,
-            summary,
-            fromScratch: true,
-            touchedIds,
-        })
-        unpicturedVersionRef.current = versionId
-        if (isDrawioReady) {
-            void getVersionSvg().then((svg) => {
-                const store = useVersionsStore.getState()
-                if (svg && store.onCanvasVersionId === versionId) {
-                    store.updateVersion(versionId, { svg })
-                }
+        const draft = pendingGuestDraftRef.current
+        if (!draft || importingGuestDraftRef.current || !canStartTurn()) return
+        importingGuestDraftRef.current = true
+        setIsImportingGuestDraft(true)
+        setGuestDraftImportError(null)
+        try {
+            const scope = await requireDrawingRuntime({
+                feature: dict.nimi.guestDraftImport,
+                action: "storage",
             })
-        }
-        if (sessionManager.isAvailable) {
+            if (!mountedRef.current || scope?.signal.aborted) return
+            if (
+                !scope ||
+                !sessionManager.isAvailable ||
+                !isNimiRuntimeConnected()
+            ) {
+                setGuestDraftImportError(dict.nimi.guestDraftSaveFailed)
+                toast.error(dict.nimi.guestDraftSaveFailed, {
+                    id: "guest-draft-import-failed",
+                })
+                return
+            }
+
+            // Cancel any pending debounced/visibility autosave before creating
+            // the imported session so stale writes cannot clobber it.
+            persistEpochRef.current++
+            if (saveDebounceRef.current) {
+                clearTimeout(saveDebounceRef.current)
+                saveDebounceRef.current = null
+            }
+
+            const title = draft.title?.trim() || undefined
+            const pageId = viewedPageId()
+            const { summary, touchedIds } = diffDiagrams("", draft.xml, pageId)
+            const versionId = nanoid(10)
+            const initialVersion: DiagramVersion = {
+                id: versionId,
+                number: 1,
+                xml: draft.xml,
+                ...(pageId && { pageId }),
+                turnIndex: -1,
+                summary,
+                fromScratch: true,
+                touchedIds,
+                onCanvas: true,
+            }
+            const importedMessages: StoredMessage[] = []
+            savedMessagesRef.current.add(importedMessages)
+
             const changes = changesRef.current
             const ticket = getSaveTicket()
-            const data = await buildSessionData({ withThumbnail: false })
-            if (
-                await sessionManager.saveCurrentSession(
-                    { ...data, diagramXml: draft.xml, title },
+            let createdSessionId: string | null = null
+            let saved = false
+            try {
+                saved = await sessionManager.saveCurrentSession(
+                    {
+                        messages: importedMessages,
+                        xmlSnapshots: [],
+                        diagramXml: draft.xml,
+                        versions: [initialVersion],
+                        title,
+                    },
                     ticket,
+                    {
+                        createNew: true,
+                        silentError: true,
+                        onCreated: ({ sessionId }) => {
+                            createdSessionId = sessionId
+                        },
+                    },
                 )
+            } catch (error) {
+                console.error("Failed to import guest draft:", error)
+                saved = false
+            }
+
+            if (!saved) {
+                if (!mountedRef.current || scope.signal.aborted) return
+                setGuestDraftImportError(dict.nimi.guestDraftSaveFailed)
+                toast.error(dict.nimi.guestDraftSaveFailed, {
+                    id: "guest-draft-import-failed",
+                })
+                return
+            }
+
+            // Persistence is confirmed on PC: clear ONLY the matching guest
+            // draft (even if this view unmounted/aborted after save completed)
+            // so any newer draft written concurrently is never lost.
+            const cleared = clearMatchingGuestDraft(draft)
+            if (!mountedRef.current || scope.signal.aborted) return
+
+            const latest = cleared ? null : readGuestDraft()
+            if (latest && !isSameGuestDraft(latest, draft)) {
+                setPendingGuestDraft(latest)
+            } else {
+                setPendingGuestDraft((current) =>
+                    current && isSameGuestDraft(current, draft)
+                        ? null
+                        : current,
+                )
+            }
+            setGuestDraftImportError(null)
+            toast.dismiss("guest-draft-import-failed")
+
+            // If the user navigated to another session (e.g. Back/Forward)
+            // while saving, keep that navigated-to session intact instead of
+            // overwriting its canvas, messages, or versions.
+            if (
+                !createdSessionId ||
+                sessionManager.getCurrentSessionId() !== createdSessionId
             ) {
-                markSaved(changes)
+                return
+            }
+
+            toast.dismiss("version-restored")
+            toast.dismiss("session-save-leave")
+            setMessages([])
+            resetStyleClasses()
+            setValidationStates({})
+            handleFileChange([])
+            setUrlData(new Map())
+            setLangfuseSessionId(newLangfuseSessionId())
+            xmlSnapshotsRef.current.clear()
+            setPendingTitle(null)
+            setInput(draft.prompt || "")
+            onDisplayChart(draft.xml, true, "load")
+            useUiStore.getState().setHeroDismissed(true)
+            useUiStore.getState().setPanelOpen(true)
+            useVersionsStore.getState().setVersions([initialVersion])
+            unpicturedVersionRef.current = versionId
+            markSaved(changes)
+
+            if (isDrawioReady) {
+                void getVersionSvg().then((svg) => {
+                    if (!mountedRef.current || scope.signal.aborted) return
+                    const store = useVersionsStore.getState()
+                    if (svg && store.onCanvasVersionId === versionId) {
+                        store.updateVersion(versionId, { svg })
+                    }
+                })
+            }
+        } finally {
+            importingGuestDraftRef.current = false
+            if (mountedRef.current) {
+                setIsImportingGuestDraft(false)
             }
         }
     }
@@ -2750,6 +2885,8 @@ export function ChatEngineProvider({
         restoreVersion,
         undoVersion,
         pendingGuestDraft,
+        isImportingGuestDraft,
+        guestDraftImportError,
         importGuestDraft,
         dismissGuestDraft,
         langfuseSessionId,

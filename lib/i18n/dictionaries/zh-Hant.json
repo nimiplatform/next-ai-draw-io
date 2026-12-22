@@ -602,6 +602,8 @@
         "guestDraftTitle": "將訪客畫稿送入你的工作區？",
         "guestDraftDescription": "連線前你已編輯了一張圖紙。送入後會在你的 Nimi 工作區新建一份儲存紀錄，不會覆蓋既有圖紙。",
         "guestDraftImport": "送入工作區",
+        "guestDraftRetry": "重試送入",
+        "guestDraftSaveFailed": "未能將草稿儲存到你的 Nimi 工作區。草稿仍保留在此處，可重試送入或下載 .drawio 檔案。",
         "guestDraftDownload": "下載 .drawio",
         "guestDraftDiscard": "放棄草稿"
     }

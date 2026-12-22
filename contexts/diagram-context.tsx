@@ -94,7 +94,10 @@ export interface ExportResult {
     xml?: string
 }
 
+export type DiagramWorkspaceMode = "guest" | "private"
+
 interface DiagramContextType {
+    workspaceMode: DiagramWorkspaceMode
     chartXML: string
     // chartXML right away, before the re-render (loadDiagram sets both)
     chartXMLRef: React.MutableRefObject<string>
@@ -168,7 +171,19 @@ const DiagramContext = createContext<DiagramContextType | undefined>(undefined)
 // a newer request.
 type ExportTag = "thumbnail" | "validation" | "version" | "fetch"
 
-export function DiagramProvider({ children }: { children: React.ReactNode }) {
+export function DiagramProvider({
+    children,
+    workspaceMode,
+}: {
+    children: React.ReactNode
+    workspaceMode?: DiagramWorkspaceMode
+}) {
+    // Capture workspace ownership once per mounted provider so a transient
+    // disconnect in an already-mounted private workspace never flips it into
+    // guest scratchpad mode or leaks private diagrams.
+    const [resolvedWorkspaceMode] = useState<DiagramWorkspaceMode>(
+        () => workspaceMode ?? (isNimiRuntimeConnected() ? "private" : "guest"),
+    )
     const [chartXML, setChartXML] = useState<string>(
         () => readDrawingDraft<string>("diagram") || "",
     )
@@ -761,6 +776,7 @@ export function DiagramProvider({ children }: { children: React.ReactNode }) {
     return (
         <DiagramContext.Provider
             value={{
+                workspaceMode: resolvedWorkspaceMode,
                 chartXML,
                 chartXMLRef,
                 latestSvgRef,

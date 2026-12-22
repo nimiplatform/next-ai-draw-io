@@ -137,7 +137,7 @@ function ActiveSessionContent({
 
     if (nextDesktopViewKey) {
         return (
-            <DiagramProvider key={nextDesktopViewKey}>
+            <DiagramProvider key={nextDesktopViewKey} workspaceMode="private">
                 <div className="nimi-drawing-content">{children}</div>
             </DiagramProvider>
         )
@@ -152,7 +152,7 @@ function ActiveSessionContent({
     }
 
     return (
-        <DiagramProvider key="desktop-guest">
+        <DiagramProvider key="desktop-guest" workspaceMode="guest">
             <div className="nimi-drawing-content">{children}</div>
         </DiagramProvider>
     )

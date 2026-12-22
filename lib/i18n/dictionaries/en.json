@@ -602,6 +602,8 @@
         "guestDraftTitle": "Send your guest drawing to your Nimi workspace?",
         "guestDraftDescription": "You edited a diagram before connecting. Sending it creates a new saved drawing in your Nimi workspace without overwriting existing drawings.",
         "guestDraftImport": "Send to workspace",
+        "guestDraftRetry": "Retry sending",
+        "guestDraftSaveFailed": "Could not save your draft to your Nimi workspace. Your draft is still kept here—retry sending or download .drawio.",
         "guestDraftDownload": "Download .drawio",
         "guestDraftDiscard": "Discard"
     }

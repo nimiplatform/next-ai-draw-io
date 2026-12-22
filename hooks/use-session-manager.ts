@@ -41,6 +41,15 @@ export interface SaveTicket {
     seq: number
 }
 
+export interface SaveSessionOptions {
+    /** Always create a new stored session instead of overwriting currentSession */
+    createNew?: boolean
+    /** Skip the generic failure toast when the caller displays a contextual error */
+    silentError?: boolean
+    /** Reports the newly created session id and whether it became the active session on screen */
+    onCreated?: (result: { sessionId: string; becameCurrent: boolean }) => void
+}
+
 export interface UseSessionManagerReturn {
     // State
     sessions: SessionMetadata[]
@@ -59,6 +68,7 @@ export interface UseSessionManagerReturn {
     saveCurrentSession: (
         data: SessionData,
         ticket?: SaveTicket,
+        options?: SaveSessionOptions,
     ) => Promise<boolean>
     refreshSessions: () => Promise<void>
     clearCurrentSession: () => void
@@ -320,23 +330,31 @@ export function useSessionManager(
 
     // Save current session data (debounced externally by caller)
     const saveCurrentSession = useCallback(
-        (data: SessionData, ticket?: SaveTicket): Promise<boolean> => {
+        (
+            data: SessionData,
+            ticket?: SaveTicket,
+            options?: SaveSessionOptions,
+        ): Promise<boolean> => {
             // The data is of the chat on screen when it was read
             const { generation, seq } = ticket ?? {
                 generation: chatGenerationRef.current,
                 seq: ++saveSeqRef.current,
             }
+            const createNew = options?.createNew === true
+            const silentError = options?.silentError === true
             const run = async (): Promise<boolean> => {
                 // That chat is no longer on screen (leaving it saved it)
-                if (generation !== chatGenerationRef.current) return true
+                if (generation !== chatGenerationRef.current) return !createNew
                 // A copy read later was saved already (one that waited for
                 // its thumbnail must not undo it)
-                if (seq < savedSeqRef.current) return true
+                if (!createNew && seq < savedSeqRef.current) return true
                 // The user may put another chat on screen while this one is
                 // written; the stored copy is still right, the state is not
                 const stillOnScreen = () =>
                     chatGenerationRef.current === generation
-                const currentSession = currentSessionRef.current
+                const currentSession = createNew
+                    ? null
+                    : currentSessionRef.current
 
                 if (!currentSession) {
                     // Create a new session if none exists
@@ -352,33 +370,58 @@ export function useSessionManager(
                     // Without a stored session, keep no session id (it would end
                     // up in the URL and point to nothing after a reload)
                     if (!(await saveSession(newSession))) {
-                        notifySaveFailed(dict)
+                        if (!silentError) notifySaveFailed(dict)
                         return false
                     }
                     savedSeqRef.current = seq
-                    const deleted = await enforceSessionLimit(
-                        () => openingSessionRef.current?.id,
-                    )
-                    // The oldest diagram made room for this one and is gone
-                    // for good: name it, and the limit behind it
-                    for (const title of deleted) {
-                        toast.info(
-                            formatMessage(dict.sessionHistory.limitDeleted, {
-                                max: MAX_SESSIONS,
-                                title:
-                                    title === "New Chat"
-                                        ? dict.workspace.untitled
-                                        : title,
-                            }),
-                            { duration: 10000 },
+                    try {
+                        const deleted = await enforceSessionLimit(
+                            () => openingSessionRef.current?.id,
+                        )
+                        // The oldest diagram made room for this one and is gone
+                        // for good: name it, and the limit behind it
+                        for (const title of deleted) {
+                            toast.info(
+                                formatMessage(
+                                    dict.sessionHistory.limitDeleted,
+                                    {
+                                        max: MAX_SESSIONS,
+                                        title:
+                                            title === "New Chat"
+                                                ? dict.workspace.untitled
+                                                : title,
+                                    },
+                                ),
+                                { duration: 10000 },
+                            )
+                        }
+                    } catch (error) {
+                        console.warn(
+                            "Failed to enforce session limit after save:",
+                            error,
                         )
                     }
-                    if (stillOnScreen()) {
+                    const becameCurrent = stillOnScreen()
+                    if (becameCurrent) {
+                        if (createNew) {
+                            chatGenerationRef.current++
+                        }
                         currentSessionRef.current = newSession
                         setCurrentSession(newSession)
                         setCurrentSessionId(newSession.id)
                     }
-                    await refreshSessions()
+                    options?.onCreated?.({
+                        sessionId: newSession.id,
+                        becameCurrent,
+                    })
+                    try {
+                        await refreshSessions()
+                    } catch (error) {
+                        console.warn(
+                            "Failed to refresh sessions after save:",
+                            error,
+                        )
+                    }
                     return true
                 }
 
@@ -402,7 +445,7 @@ export function useSessionManager(
                 }
 
                 if (!(await saveSession(updatedSession))) {
-                    notifySaveFailed(dict)
+                    if (!silentError) notifySaveFailed(dict)
                     return false
                 }
                 savedSeqRef.current = seq
