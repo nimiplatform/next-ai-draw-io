@@ -48,12 +48,13 @@ export default async function HostedRootLayout({
         <html lang="en" suppressHydrationWarning>
             <head>
                 <NimiDevShellHead language="en" />
-                <script src={getAssetUrl("/scripts/theme-init.js")} />
-                <script src={getAssetUrl("/scripts/translator-guard.js")} />
             </head>
             <body
                 className={`${plusJakarta.variable} ${jetbrainsMono.variable} antialiased`}
             >
+                {/* The host injects Shell scripts into head before hydration. */}
+                <script src={getAssetUrl("/scripts/theme-init.js")} />
+                <script src={getAssetUrl("/scripts/translator-guard.js")} />
                 <DictionaryProvider dictionary={dictionary}>
                     <LocaleProvider locale="en">
                         <NimiSessionBoundary>{children}</NimiSessionBoundary>

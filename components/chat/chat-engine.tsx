@@ -326,6 +326,7 @@ export interface ChatEngine {
     files: File[]
     pdfData: Map<File, FileData>
     setFiles: (files: File[]) => void
+    setLoadingExampleFile: (loading: boolean) => void
     urlData: Map<string, UrlData>
     setUrlData: React.Dispatch<React.SetStateAction<Map<string, UrlData>>>
     isExtractingAttachments: boolean
@@ -427,6 +428,7 @@ export function ChatEngineProvider({
         readFailed: dict.errors.fileReadFailed,
         report: dict.report.button,
     })
+    const [loadingExampleFile, setLoadingExampleFile] = useState(false)
     const [urlData, setUrlData] = useState<Map<string, UrlData>>(new Map())
     const filesRef = useRef(files)
     filesRef.current = files
@@ -1690,6 +1692,7 @@ export function ChatEngineProvider({
     // ---------------------------------------------------------------------
 
     const isExtractingAttachments =
+        loadingExampleFile ||
         files.some((f) => pdfData.get(f)?.isExtracting) ||
         Array.from(urlData.values()).some((d) => d.isExtracting)
 
@@ -2884,6 +2887,7 @@ export function ChatEngineProvider({
         files,
         pdfData,
         setFiles: handleFileChange,
+        setLoadingExampleFile,
         urlData,
         setUrlData,
         isExtractingAttachments,

@@ -1,6 +1,7 @@
 import { FileUp, History, Pencil } from "lucide-react"
 import type React from "react"
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import {
     AlertDialog,
     AlertDialogAction,
@@ -37,6 +38,7 @@ const startButtonClass =
 
 async function loadExampleFile(file: NonNullable<Example["file"]>) {
     const response = await fetch(getAssetUrl(file.path))
+    if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`)
     const blob = await response.blob()
     return new File([blob], file.name, { type: file.type })
 }
@@ -152,25 +154,31 @@ export function LobbyHero({
     // that arrives once this start screen is gone: the next start screen
     // counts its own picks from zero, and the attachments are shared.
     const pickCount = useRef(0)
+    const { setLoadingExampleFile } = engine
     useEffect(
         () => () => {
             pickCount.current++
+            setLoadingExampleFile(false)
         },
-        [],
+        [setLoadingExampleFile],
     )
     const applyExample = async (example: Example) => {
         noteAction(`pick example ${example.key}`)
         const pick = ++pickCount.current
         engine.setInput(example.prompt)
-        if (!example.file) {
-            engine.setFiles([])
-            return
-        }
+        engine.setFiles([])
+        // The saved answer matches both the prompt and the attached file.
+        setLoadingExampleFile(!!example.file)
+        if (!example.file) return
         try {
             const file = await loadExampleFile(example.file)
             if (pick === pickCount.current) engine.setFiles([file])
         } catch (error) {
+            if (pick !== pickCount.current) return
             console.error(dict.errors.failedToLoadExample, error)
+            toast.error(dict.errors.failedToLoadExample)
+        } finally {
+            if (pick === pickCount.current) setLoadingExampleFile(false)
         }
     }
 

@@ -153,16 +153,17 @@ export default async function RootLayout({
                 <NimiDevShellHead
                     language={validLang.startsWith("zh") ? "zh" : "en"}
                 />
+            </head>
+            <body
+                className={`${plusJakarta.variable} ${jetbrainsMono.variable} antialiased`}
+            >
+                {/* The host injects Shell scripts into head before hydration. */}
                 <script src={getAssetUrl("/scripts/theme-init.js")} />
                 <script src={getAssetUrl("/scripts/translator-guard.js")} />
                 <script
                     type="application/ld+json"
                     dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
                 />
-            </head>
-            <body
-                className={`${plusJakarta.variable} ${jetbrainsMono.variable} antialiased`}
-            >
                 <DictionaryProvider dictionary={dictionary}>
                     <LocaleProvider locale={validLang}>
                         <NimiSessionBoundary>{children}</NimiSessionBoundary>

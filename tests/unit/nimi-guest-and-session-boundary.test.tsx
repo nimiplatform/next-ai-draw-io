@@ -15,6 +15,7 @@ import {
     ChatEngineProvider,
     useChatEngine,
 } from "../../components/chat/chat-engine"
+import { LobbyHero } from "../../components/chat/lobby-hero"
 import { RemoteDrawingWorkspace } from "../../components/nimi-remote-workspace"
 import { NimiSessionBoundary } from "../../components/nimi-session-boundary"
 import { DiagramProvider, useDiagram } from "../../contexts/diagram-context"
@@ -168,6 +169,16 @@ function StatefulChild() {
     return <div data-testid="workspace-child">{token}</div>
 }
 
+function GuestLobby() {
+    const diagram = useDiagram()
+    return (
+        <>
+            <LobbyHero onOpenFile={vi.fn()} onDrawYourself={vi.fn()} />
+            <output>{diagram.chartXML}</output>
+        </>
+    )
+}
+
 function Harness() {
     state.diagram = useDiagram()
     const engine = useChatEngine()
@@ -265,6 +276,7 @@ beforeEach(() => {
 afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
 })
 
 describe("background session limit", () => {
@@ -394,6 +406,59 @@ describe("background session limit", () => {
 })
 
 describe("P04 guest/Web editing, on-demand runtime, and session boundary isolation", () => {
+    it("waits for the selected example file before sending the saved AWS answer", async () => {
+        const stale = Promise.withResolvers<Response>()
+        const aws = Promise.withResolvers<Response>()
+        vi.spyOn(globalThis, "fetch")
+            .mockReturnValueOnce(stale.promise)
+            .mockReturnValueOnce(aws.promise)
+        vi.stubGlobal(
+            "URL",
+            class extends URL {
+                static createObjectURL = () => "blob:preview"
+                static revokeObjectURL = vi.fn()
+            },
+        )
+        render(
+            <LocaleProvider locale="en">
+                <DiagramProvider>
+                    <ChatEngineProvider>
+                        <GuestLobby />
+                    </ChatEngineProvider>
+                </DiagramProvider>
+            </LocaleProvider>,
+        )
+
+        fireEvent.click(screen.getByTestId("example-flowchart"))
+        fireEvent.click(screen.getByTestId("example-aws"))
+        const input = screen.getByRole<HTMLTextAreaElement>("textbox")
+        if (input.form) input.form.scrollIntoView = vi.fn()
+        const send = screen.getByRole<HTMLButtonElement>("button", {
+            name: "Send",
+        })
+        const prompt = "Replicate this in aws style"
+        expect(input.value).toBe(prompt)
+        expect(input.disabled).toBe(false)
+        expect(send.disabled).toBe(true)
+        await act(async () => stale.resolve(new Response("older example")))
+        expect(send.disabled).toBe(true)
+        fireEvent.click(send)
+        fireEvent.keyDown(input, { key: "Enter" })
+        expect(state.requireRuntimeCalls).toHaveLength(0)
+
+        fireEvent.change(input, { target: { value: `${prompt} with labels` } })
+        await act(async () => aws.resolve(new Response("AWS image")))
+        expect(input.value).toBe(`${prompt} with labels`)
+        expect(screen.getByTitle("architecture.png")).toBeTruthy()
+        fireEvent.change(input, { target: { value: prompt } })
+        expect(send.disabled).toBe(false)
+        fireEvent.click(send)
+        await waitFor(() =>
+            expect(screen.getByRole("status").textContent).toContain("EC2"),
+        )
+        expect(state.requireRuntimeCalls).toHaveLength(0)
+    })
+
     it("opens guest workspace on Web without login and preserves mounted editor across cancelled sign-in", () => {
         const mockSession = createMockSession({
             identity: { status: "signed-out" },

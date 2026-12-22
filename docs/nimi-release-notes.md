@@ -1,3 +1,8 @@
+# 0.4.26
+
+- Refreshing the web editor now reopens the drawing workspace without a timeout.
+- You can edit an example prompt while its attachment loads. Send becomes available when the file is ready, so you can try the AWS example without signing in.
+
 # 0.4.25
 
 - Keep the diagram editor’s account state in sync when the connection changes. If access ends, the previous session can no longer submit diagram edits.
