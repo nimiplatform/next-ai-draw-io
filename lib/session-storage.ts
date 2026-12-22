@@ -163,8 +163,12 @@ export async function enforceSessionLimit(
             // The user can open a different diagram while this list loads.
             const candidate = sessions.findLast(({ id }) => !keep?.(id))
             if (!candidate) break
-            await deleteSession(candidate.id)
-            deleted.push(candidate.title)
+            const removed = await removeDocument(
+                "sessions",
+                candidate.id,
+                () => !keep?.(candidate.id),
+            )
+            if (removed) deleted.push(candidate.title)
         }
         return deleted
     })

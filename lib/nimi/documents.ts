@@ -1,6 +1,10 @@
 import { currentNimiSessionSignal, getNimiClient, toSdkInput } from "./client"
 
 export type DocumentCollection = "sessions" | "templates" | "preferences"
+
+// The catalog can still return the old bytes until an issued remove settles.
+const removing = new WeakMap<AbortSignal, Set<string>>()
+
 function documentPath(collection: DocumentCollection, id: string): string {
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(id))
         throw new Error("Invalid document ID.")
@@ -60,8 +64,10 @@ export async function listDocuments<T>(
     const client = getNimiClient()
     const paths = await listPaths(collection, signal, client)
     const documents: T[] = []
-    for (const path of paths)
+    for (const path of paths) {
+        if (removing.get(signal)?.has(path)) continue
         documents.push(await readPath<T>(path, signal, client))
+    }
     return documents
 }
 
@@ -72,6 +78,7 @@ export async function readDocument<T>(
     const signal = currentNimiSessionSignal()
     const client = getNimiClient()
     const path = documentPath(collection, id)
+    if (removing.get(signal)?.has(path)) return null
     // Missing documents are established by the catalog, never by swallowing an access error.
     const paths = await listPaths(collection, signal, client)
     return paths.includes(path) ? readPath<T>(path, signal, client) : null
@@ -132,12 +139,30 @@ export async function writeDocument<T>(
 export async function removeDocument(
     collection: DocumentCollection,
     id: string,
-): Promise<void> {
+    canRemove?: () => boolean,
+): Promise<boolean> {
     const signal = currentNimiSessionSignal()
     const client = getNimiClient()
     signal.throwIfAborted()
     const relativePath = documentPath(collection, id)
+    // A queued rename can change the oldest document. Let the caller select
+    // again after that mutation using the current order and count.
+    const pending = mutationQueues.get(signal)?.get(relativePath)
+    if (canRemove && pending) {
+        await pending
+        return false
+    }
+    let removed = false
     await mutateDocument(relativePath, signal, async () => {
-        await client.storage.assets.remove(relativePath)
+        if (canRemove && !canRemove()) return
+        const paths = removing.get(signal) ?? new Set<string>()
+        removing.set(signal, paths)
+        paths.add(relativePath)
+        try {
+            removed = (await client.storage.assets.remove(relativePath)).removed
+        } finally {
+            paths.delete(relativePath)
+        }
     })
+    return removed
 }
