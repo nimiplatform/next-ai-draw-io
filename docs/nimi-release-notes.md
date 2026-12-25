@@ -1,3 +1,7 @@
+# 0.4.28
+
+- Keep SSRF unit tests isolated from `NODE_USE_ENV_PROXY` in proxied build environments and publish dual-platform desktop packages via `@nimiplatform/app-tools@0.18.4`.
+
 # 0.4.26
 
 - Refreshing the web editor now reopens the drawing workspace without a timeout.

@@ -8,7 +8,11 @@ import {
 } from "@/lib/ssrf-protection"
 
 // Mock DNS so tests are deterministic and never hit the network.
-const lookupMock = vi.hoisted(() => vi.fn())
+// Clear NODE_USE_ENV_PROXY before importing ssrf-protection so publicOnlyDispatcher is exercised even in proxied CI.
+const lookupMock = vi.hoisted(() => {
+    delete process.env.NODE_USE_ENV_PROXY
+    return vi.fn()
+})
 vi.mock("node:dns/promises", () => ({
     default: { lookup: lookupMock },
     lookup: lookupMock,

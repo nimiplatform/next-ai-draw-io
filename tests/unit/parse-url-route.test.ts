@@ -4,6 +4,10 @@ import { POST as parseUrl } from "@/app/api/parse-url/route"
 import { publicOnlyDispatcher } from "@/lib/ssrf-protection"
 
 // Answered by the URL's text, so no test hits DNS
+// Clear NODE_USE_ENV_PROXY before importing ssrf-protection so the test exercises publicOnlyDispatcher even in proxied CI.
+vi.hoisted(() => {
+    delete process.env.NODE_USE_ENV_PROXY
+})
 vi.mock("@/lib/ssrf-protection", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/ssrf-protection")>()),
     blockedUrlReason: async (url: string) =>
